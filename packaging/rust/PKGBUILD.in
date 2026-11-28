@@ -2,14 +2,17 @@
 # Prebuilt Rust binaries only; no install hook or service activation.
 pkgname=enzimos-rust-installer
 pkgver=0.2.3
-pkgrel=1
+pkgrel=2
 pkgdesc='enzimOS native runtime binaries'
 arch=('x86_64')
 license=('MIT')
-depends=('glibc' 'gcc-libs' 'openssl' 'libarchive' 'util-linux' 'btrfs-progs' 'dosfstools' 'cryptsetup' 'pacman' 'gnupg' 'systemd' 'networkmanager' 'limine' 'mkinitcpio' 'e2fsprogs' 'ntfsprogs')
+depends=('glibc' 'gcc-libs' 'openssl' 'libarchive' 'util-linux' 'btrfs-progs' 'dosfstools' 'cryptsetup' 'pacman' 'gnupg' 'systemd' 'networkmanager' 'limine' 'mkinitcpio' 'e2fsprogs' 'ntfsprogs' 'libgcc_s.so' 'libcrypto.so' 'libssl.so')
 source=('runtime.tar' 'LICENSE')
 sha256sums=('@RUNTIME_SHA256@' '@LICENSE_SHA256@')
 package() {
+  local glibc
+  glibc=$(pacman -Q glibc)
+  depends+=("glibc=${glibc#* }")
   cp -r --preserve=mode,timestamps --no-preserve=ownership "$srcdir/runtime/." "$pkgdir/"
   install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
