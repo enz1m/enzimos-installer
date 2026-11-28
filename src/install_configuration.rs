@@ -17,6 +17,21 @@ fn read(root: &File, name: &str) -> Result<String> {
     )?)
     .map_err(|_| Error("installed configuration encoding".into()))
 }
+fn supports_rolling(root: &File, owner: u32) -> Result<bool> {
+    let Some(updates) =
+        files::optional_directory_relative(root, Path::new("usr/share/enzimos/updates"), Some(owner))?
+    else {
+        return Ok(false);
+    };
+    let Some(capability) = files::optional_relative(&updates, Path::new("rolling-supported"))? else {
+        return Ok(false);
+    };
+    require(
+        files::read_file(&capability, 64, Some(owner), true)? == b"1\n",
+        "rolling update client capability differs",
+    )?;
+    Ok(true)
+}
 fn material(context: &Received) -> Result<system_config::Material> {
     context.recheck()?;
     require(
@@ -86,14 +101,7 @@ fn material_for(
         "etc/pacman.d/mirrorlist".into(),
         include_bytes!("config/arch-mirrorlist").to_vec(),
     );
-    if let Some(capability) = files::optional_relative(
-        root,
-        Path::new("usr/share/enzimos/updates/rolling-supported"),
-    )? {
-        require(
-            files::read_file(&capability, 64, Some(0), true)? == b"1\n",
-            "rolling update client capability differs",
-        )?;
+    if supports_rolling(root, 0)? {
         result.files.insert(
             "etc/enzimos/updates.json".into(),
             b"{\"schema\":1,\"source\":\"rolling\"}\n".to_vec(),
@@ -559,6 +567,22 @@ pub fn completed(
 
 #[cfg(test)]
 mod availability_tests {
+    #[test]
+    fn reads_the_optional_rolling_marker_beneath_the_target() {
+        let target = tempfile::tempdir().unwrap();
+        let root = std::fs::File::open(target.path()).unwrap();
+        let owner = enzimos_platform::process_identity::effective_uid();
+        assert!(!super::supports_rolling(&root, owner).unwrap());
+        let directory = target.path().join("usr/share/enzimos/updates");
+        std::fs::create_dir_all(&directory).unwrap();
+        assert!(!super::supports_rolling(&root, owner).unwrap());
+        let marker = directory.join("rolling-supported");
+        std::fs::write(&marker, b"1\n").unwrap();
+        assert!(super::supports_rolling(&root, owner).unwrap());
+        std::fs::write(marker, b"2\n").unwrap();
+        assert!(super::supports_rolling(&root, owner).is_err());
+    }
+
     #[test]
     fn locales_and_keymaps_must_exist_on_the_target() {
         assert!(super::supported_locale(
