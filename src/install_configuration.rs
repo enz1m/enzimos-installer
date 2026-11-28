@@ -75,17 +75,30 @@ fn material_for(
             system_config::SURFACE_KEYBOARD_INSTALL.as_bytes().to_vec(),
         );
     }
-    let mut pacman = system_config::multilib(&read(root, "etc/pacman.conf")?)?;
-    let share = files::directory_relative(root, Path::new("usr/share/enzimos"), Some(0))?;
-    if let Some(repositories) =
-        files::optional_relative(&share, Path::new("pacman-repositories.conf"))?
-    {
-        files::read_file(&repositories, 65536, Some(0), true)?;
-        pacman = system_config::archive_repos(&pacman)?;
-    }
+    let pacman = system_config::installed_pacman(
+        &read(root, "etc/pacman.conf")?,
+        &read(root, system_config::ARCHIVE_REPOS.trim_start_matches('/'))?,
+    )?;
     result
         .files
         .insert("etc/pacman.conf".into(), pacman.into_bytes());
+    result.files.insert(
+        "etc/pacman.d/mirrorlist".into(),
+        include_bytes!("config/arch-mirrorlist").to_vec(),
+    );
+    if let Some(capability) = files::optional_relative(
+        root,
+        Path::new("usr/share/enzimos/updates/rolling-supported"),
+    )? {
+        require(
+            files::read_file(&capability, 64, Some(0), true)? == b"1\n",
+            "rolling update client capability differs",
+        )?;
+        result.files.insert(
+            "etc/enzimos/updates.json".into(),
+            b"{\"schema\":1,\"source\":\"rolling\"}\n".to_vec(),
+        );
+    }
     result.files.insert(
         "etc/snap-pac.ini".into(),
         files::read_file(
@@ -206,6 +219,11 @@ pub fn validate(body: &Value, request: &Value, owner: &Value) -> Result<()> {
     ];
     if attachment {
         names.push("etc/tmpfiles.d/enzimos-backup-source.conf");
+        for path in ["etc/enzimos/updates.json", "etc/pacman.d/mirrorlist"] {
+            if entries.contains_key(path) {
+                names.push(path);
+            }
+        }
         for unit in [
             crate::install_power_profile::UNIT_PATH,
             crate::install_flatpak_triggers::UNIT_PATH,
