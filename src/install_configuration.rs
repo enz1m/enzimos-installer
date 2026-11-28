@@ -75,14 +75,10 @@ fn material_for(
             system_config::SURFACE_KEYBOARD_INSTALL.as_bytes().to_vec(),
         );
     }
-    let mut pacman = system_config::multilib(&read(root, "etc/pacman.conf")?)?;
-    let share = files::directory_relative(root, Path::new("usr/share/enzimos"), Some(0))?;
-    if let Some(repositories) =
-        files::optional_relative(&share, Path::new("pacman-repositories.conf"))?
-    {
-        files::read_file(&repositories, 65536, Some(0), true)?;
-        pacman = system_config::archive_repos(&pacman)?;
-    }
+    let pacman = system_config::installed_pacman(
+        &read(root, "etc/pacman.conf")?,
+        &read(root, system_config::ARCHIVE_REPOS.trim_start_matches('/'))?,
+    )?;
     result
         .files
         .insert("etc/pacman.conf".into(), pacman.into_bytes());

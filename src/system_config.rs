@@ -182,6 +182,27 @@ pub fn multilib(input: &str) -> Result<String> {
 }
 pub(crate) const ARCHIVE_REPOS: &str = "/usr/share/enzimos/pacman-repositories.conf";
 
+pub(crate) fn installed_pacman(input: &str, repositories: &str) -> Result<String> {
+    let expected = ["[enzimos-os]", "[enzimos]"]
+        .into_iter()
+        .flat_map(|section| {
+            [
+                section,
+                "SigLevel = Required TrustedOnly",
+                "Server = https://packages.enzim.dev/$repo/$arch",
+            ]
+        });
+    require(
+        repositories
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .eq(expected),
+        "installed enzimOS repository policy differs",
+    )?;
+    archive_repos(&multilib(input)?)
+}
+
 pub(crate) fn archive_repos(input: &str) -> Result<String> {
     let mut output = String::new();
     let mut inserted = false;
@@ -351,6 +372,19 @@ pub fn swap_size(requested: Option<u32>, memory_kib: u64) -> Result<u32> {
 #[cfg(test)]
 mod archive_repo_tests {
     use super::*;
+
+    #[test]
+    fn installed_pacman_requires_the_signed_archive_fragment() {
+        let arch = "[options]\nSigLevel = Required DatabaseOptional\n[core]\nInclude = /etc/pacman.d/mirrorlist\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n";
+        let repositories = "[enzimos-os]\nSigLevel = Required TrustedOnly\nServer = https://packages.enzim.dev/$repo/$arch\n\n[enzimos]\nSigLevel = Required TrustedOnly\nServer = https://packages.enzim.dev/$repo/$arch\n";
+        let configured = installed_pacman(arch, repositories).unwrap();
+        assert!(configured.contains("SigLevel = Required DatabaseOptional\n"));
+        assert!(configured.contains("[multilib]\nInclude = /etc/pacman.d/mirrorlist\n"));
+        assert!(configured.contains(ARCHIVE_REPOS));
+        assert!(installed_pacman(arch, "").is_err());
+        assert!(installed_pacman(arch, &repositories.replace("TrustedOnly", "TrustAll")).is_err());
+        assert!(installed_pacman(arch, &format!("{repositories}\n[cohort]")).is_err());
+    }
 
     #[test]
     fn archive_repos_precede_arch_and_have_one_include() {
