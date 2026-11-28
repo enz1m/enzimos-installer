@@ -146,7 +146,6 @@ impl Edit {
         value!({"path":self.path,"inode":self.identity,"parent":self.parent_identity,"mode":self.mode})
     }
 }
-/// Every desktop configuration file this step owns, observed before any write.
 fn observe_edits(root: &File) -> Result<Vec<Edit>> {
     let mut edits = Vec::new();
     for service in ["greetd", "enzui-lock", "passwd"] {
@@ -187,9 +186,11 @@ fn observe_edits(root: &File) -> Result<Vec<Edit>> {
         true,
         |_| Ok(policy::CONNECTIVITY.into()),
     )?);
+    for (name, body) in crate::desktop_verify::package_defaults(root)? {
+        edits.push(Edit::observe(root, name, false, |_| Ok(body))?);
+    }
     Ok(edits)
 }
-/// Called only by the original supervised package worker after the desktop overlay.
 pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
     context.recheck()?;
     media.recheck()?;

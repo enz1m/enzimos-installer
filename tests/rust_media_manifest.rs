@@ -209,7 +209,7 @@ fn development_media_requires_a_review_record_and_declared_native_package_digest
 }
 
 #[test]
-fn desktop_xwayland_receipt_has_a_closed_shape_and_requires_an_overlay() {
+fn desktop_xwayland_receipt_has_a_closed_shape_and_requires_a_desktop_payload() {
     let members = BTreeMap::from([("native-policy.pkg.tar.zst".into(), "a".repeat(64))]);
     let mut body = manifest();
     body["desktop_preview_files"] = json!(2);
@@ -233,7 +233,18 @@ fn desktop_xwayland_receipt_has_a_closed_shape_and_requires_an_overlay() {
         wrong["desktop_xwayland"][key] = invalid;
         assert!(media_plan::manifest(&wrong, &members, 0).is_err(), "{key}");
     }
+    body["desktop_package"] = json!({"release": 1, "sha256": "f".repeat(64)});
+    assert!(media_plan::manifest(&body, &members, 0).is_err());
     body["desktop_preview_files"] = json!(0);
+    body["native_policy"]["release"] = json!(1);
+    assert!(media_plan::manifest(&body, &members, 0).is_ok());
+    let mut with_desktop = members.clone();
+    assert!(enzimos_installer::native_media::plan(&body, &members).is_err());
+    with_desktop.insert("desktop-runtime.pkg.tar.zst".into(), "f".repeat(64));
+    let packages = enzimos_installer::native_media::plan(&body, &with_desktop).unwrap();
+    assert!(packages.iter().any(|p| p.name == "enzimos-desktop-runtime"
+        && p.version.as_deref() == Some("0.1.0-1")));
+    body.as_object_mut().unwrap().remove("desktop_package");
     assert!(media_plan::manifest(&body, &members, 0).is_err());
     body["desktop_xwayland"] = json!(null);
     assert!(media_plan::manifest(&body, &members, 0).is_err());

@@ -9,7 +9,7 @@ use std::{
     os::{fd::AsRawFd, unix::fs::MetadataExt},
     path::Path,
 };
-pub(crate) const CONFIGURATIONS: [&str; 8] = [
+const CONFIGURATIONS: [&str; 8] = [
     "etc/pam.d/greetd",
     "etc/pam.d/enzui-lock",
     "etc/pam.d/passwd",
@@ -19,6 +19,33 @@ pub(crate) const CONFIGURATIONS: [&str; 8] = [
     "etc/avahi/avahi-daemon.conf",
     "etc/NetworkManager/conf.d/30-enzimos-connectivity.conf",
 ];
+const PACKAGE_DEFAULTS: [&str; 2] = [
+    "etc/UPower/UPower.conf",
+    "etc/xdg/autostart/org.fcitx.Fcitx5.desktop",
+];
+
+pub(crate) fn package_defaults(root: &File) -> Result<Vec<(&'static str, String)>> {
+    let Some(directory) = files::optional_directory_relative(
+        root,
+        Path::new("usr/share/enzimos/desktop-defaults"),
+        Some(0),
+    )?
+    else {
+        return Ok(Vec::new());
+    };
+    PACKAGE_DEFAULTS
+        .iter()
+        .map(|&name| {
+            let source = files::open_relative(&directory, Path::new(name))?;
+            let bytes = files::read_file(&source, 128 * 1024, Some(0), true)?;
+            Ok((
+                name,
+                String::from_utf8(bytes).map_err(|_| Error("desktop default encoding".into()))?,
+            ))
+        })
+        .collect()
+}
+
 pub(crate) fn receipt(root: &File, body: &Value, request: &Value, owner: &Value) -> Result<()> {
     json::fields(
         body,
@@ -38,11 +65,15 @@ pub(crate) fn receipt(root: &File, body: &Value, request: &Value, owner: &Value)
     let rows = body["files"]
         .as_array()
         .ok_or_else(|| Error("desktop files missing".into()))?;
+    let defaults = package_defaults(root)?;
     require(
-        rows.len() == CONFIGURATIONS.len(),
+        rows.len() == CONFIGURATIONS.len() + defaults.len(),
         "desktop file set differs",
     )?;
-    for (row, name) in rows.iter().zip(CONFIGURATIONS) {
+    let names = CONFIGURATIONS
+        .into_iter()
+        .chain(defaults.iter().map(|(name, _)| *name));
+    for (row, name) in rows.iter().zip(names) {
         json::fields(row, "path inode parent mode")?;
         require(row["path"] == name, "desktop file identity differs")?;
         let parent = files::directory_relative(root, Path::new(name).parent().unwrap(), Some(0))?;
@@ -70,7 +101,13 @@ pub(crate) fn receipt(root: &File, body: &Value, request: &Value, owner: &Value)
             "etc/cups/cupsd.conf" => policy::cups(body)?,
             "etc/ipp-usb/ipp-usb.conf" => policy::ipp_usb(body)?,
             "etc/avahi/avahi-daemon.conf" => policy::avahi(body)?,
-            _ => policy::CONNECTIVITY.into(),
+            "etc/NetworkManager/conf.d/30-enzimos-connectivity.conf" => policy::CONNECTIVITY.into(),
+            _ => defaults
+                .iter()
+                .find(|(path, _)| *path == name)
+                .unwrap()
+                .1
+                .clone(),
         };
         require(
             expected == body,

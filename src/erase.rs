@@ -359,11 +359,8 @@ pub(crate) fn apply_session(
         "erase mode and explicit confirmation required",
     )?;
     require(
-        !source.answers.desktop
-            || media.manifest["desktop_preview_files"]
-                .as_u64()
-                .is_some_and(|count| count > 0),
-        "requested desktop overlay absent before erase",
+        !source.answers.desktop || crate::media_plan::has_desktop(&media.manifest),
+        "requested desktop payload absent before erase",
     )?;
     let disk = session.disk();
     require(

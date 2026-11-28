@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! Bind the offline package pool to its declared identities and conditional GPU set.
-use enzimos_platform::{Error, Result, json, require};
+use enzimos_platform::{Error, Result, files, json, require, stream_copy};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::File,
+    os::unix::fs::MetadataExt,
+    path::Path,
+};
 pub const NVIDIA: [&str; 4] = [
     "lib32-nvidia-utils",
     "nvidia-open",
@@ -36,7 +41,7 @@ fn sha256(hash: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn xwayland(body: &Value, receipt: &Value) -> Result<()> {
+fn xwayland(receipt: &Value) -> Result<()> {
     json::fields(
         receipt,
         "sha256 url version build_revision binary_sha256 notice_sha256",
@@ -64,12 +69,37 @@ fn xwayland(body: &Value, receipt: &Value) -> Result<()> {
         fields.next() == Some("xwayland")
             && fields.next().is_some_and(sha256)
             && fields.next().is_some_and(sha256)
-            && fields.next().is_none()
-            && body["desktop_preview_files"]
-                .as_u64()
-                .is_some_and(|count| count > 0),
-        "Xwayland build revision or desktop overlay missing",
+            && fields.next().is_none(),
+        "Xwayland build revision differs",
     )
+}
+
+pub(crate) fn has_desktop(body: &Value) -> bool {
+    body.get("desktop_package").is_some()
+        || body["desktop_preview_files"]
+            .as_u64()
+            .is_some_and(|count| count > 0)
+}
+
+pub(crate) fn installed_desktop(root: &File, manifest: &Value) -> Result<()> {
+    if manifest.get("desktop_package").is_none() {
+        return Ok(());
+    }
+    let receipt = &manifest["desktop_xwayland"];
+    for (path, digest, mode) in XWAYLAND_FILES {
+        let (_, member) = enzimos_policy::file_overlay::capture(root, path, 0)?;
+        let file = files::open_relative(root, Path::new(path))?;
+        let metadata = file.metadata()?;
+        require(
+            member["kind"] == "file"
+                && member["inode"] == serde_json::json!(files::identity(&metadata))
+                && metadata.mode() & 0o7777 == mode
+                && stream_copy::hash_borrowed(&file, 32 * 1024 * 1024, Some(0))?.1
+                    == receipt[digest],
+            "installed Xwayland file differs from its media receipt",
+        )?;
+    }
+    Ok(())
 }
 
 pub fn manifest(body: &Value, members: &BTreeMap<String, String>, now_millis: u64) -> Result<()> {
@@ -92,9 +122,20 @@ pub fn manifest(body: &Value, members: &BTreeMap<String, String>, now_millis: u6
             )?;
         }
     }
+    if body.get("desktop_package").is_some() {
+        fields.push_str(" desktop_package");
+        require(
+            body["desktop_preview_files"] == 0 && body.get("desktop_xwayland").is_some(),
+            "managed desktop requires a companion receipt and no overlay",
+        )?;
+    }
     if let Some(receipt) = body.get("desktop_xwayland") {
         fields.push_str(" desktop_xwayland");
-        xwayland(body, receipt)?;
+        require(
+            has_desktop(body),
+            "Xwayland receipt without a desktop payload",
+        )?;
+        xwayland(receipt)?;
     }
     if body.get("surface_touch").is_some() {
         fields.push_str(" surface_touch");

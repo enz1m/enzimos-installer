@@ -249,6 +249,7 @@ impl Store {
         )?;
         crate::package_body::database(target.directory()?, &expected)?;
         if self.journal["request"]["operation"] != job::ARCH {
+            crate::media_plan::installed_desktop(target.directory()?, &media.manifest)?;
             crate::install_authority::completed(
                 target.directory()?,
                 media,

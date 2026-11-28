@@ -189,6 +189,7 @@ pub fn install(context: &Received, media: &Admitted, arch: Value) -> Result<Valu
     authority.empty()?;
     let installed = expected(media, job::OFFLINE)?;
     package_body::database(&context.target, &installed)?;
+    crate::media_plan::installed_desktop(&context.target, &media.manifest)?;
     let publication = crate::install_authority::publish(context, media, &prepared)?;
     context.target.sync_all()?;
     let result = value!({"schema":1,"operation":context.request["operation"],"request_sha256":json::fingerprint(&context.request)?,

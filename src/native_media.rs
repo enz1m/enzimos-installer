@@ -34,6 +34,8 @@ pub const REPLACES: [(&str, &str); 3] = [
     ("greetd", "greetd"),
     ("keyring", "gnome-keyring"),
 ];
+pub(crate) const DESKTOP_FILE: &str = "desktop-runtime.pkg.tar.zst";
+pub(crate) const DESKTOP_PACKAGE: &str = "enzimos-desktop-runtime";
 pub(crate) const AI_MODELS_FILE: &str = "ai-ai-models.pkg.tar.zst";
 
 pub const AI: [&str; 9] = [
@@ -165,6 +167,18 @@ pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<
             name.into(),
             Some(release(row, "0.1.0")?),
             max * 1024 * 1024,
+        )?;
+    }
+    if let Some(row) = manifest.get("desktop_package") {
+        json::fields(row, "release sha256")?;
+        add(
+            &mut rows,
+            row,
+            members,
+            DESKTOP_FILE.into(),
+            DESKTOP_PACKAGE.into(),
+            Some(release(row, "0.1.0")?),
+            512 * 1024 * 1024,
         )?;
     }
     if let Some(row) = manifest.get("surface_touch") {
