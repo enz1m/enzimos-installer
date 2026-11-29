@@ -17,7 +17,7 @@ fun draw_fill(pixels) {
 }
 draw_fill(7);
 mode="boot"; target=0.01; shown=0.01; repaint_ticks=0;
-last_prompt=""; submitted_prompt=""; last_bullets=0; retry=0;
+last_prompt=""; submitted_prompt=""; last_bullets=0; retry=0; kind="passphrase"; pin_refused=0;
 status=Sprite(); status.SetOpacity(0);
 password_box_image=Image("password-box.png");
 password_box=Sprite(password_box_image);
@@ -61,14 +61,41 @@ fun refresh() {
         }
     }
 }
+# Plymouth script has no substring search; prompts are short. Names assigned
+# here stay local unless the top level defined them.
+fun has(text,word,length) {
+    for (at=0;at<240;at++) if (text.SubString(at,at+length)==word) return 1;
+    return 0;
+}
+# systemd-cryptsetup asks for a TPM PIN, or "passphrase", "recovery key" or both.
+fun secret_kind(prompt) {
+    if (has(prompt,"PIN",3)) return "pin";
+    if (has(prompt,"recovery key",12)) {
+        if (has(prompt,"passphrase",10)) return "either";
+        return "recovery";
+    }
+    return "passphrase";
+}
+fun secret_name(asked) {
+    if (asked=="pin") return "PIN";
+    if (asked=="either") return "passphrase or recovery key";
+    if (asked=="recovery") return "recovery key";
+    return "passphrase";
+}
 fun password(prompt,bullets) {
     if (mode!="password") {
+        kind=secret_kind(prompt);
         retry=(submitted_prompt!="" && submitted_prompt==prompt);
+        # After the TPM refuses the PIN, systemd asks for the passphrase instead.
+        pin_refused=(!retry && submitted_prompt!="" && secret_kind(submitted_prompt)=="pin" && kind!="pin");
+        if (pin_refused) retry=1;
         last_prompt=prompt;
     }
     mode="password";last_bullets=bullets;
-    if (retry) message("Disk did not unlock. Check your passphrase and try again.");
-    else message("Unlock your encrypted disk");
+    if (pin_refused) message("The PIN did not unlock the disk. Enter your disk "+secret_name(kind)+".");
+    else if (retry) message("Disk did not unlock. Check your "+secret_name(kind)+" and try again.");
+    else if (kind=="pin") message("Enter your PIN to unlock the disk");
+    else message("Enter your disk "+secret_name(kind));
     password_box.SetOpacity(1);
     count=bullets;if (count>36) count=36;
     for (i=0;i<40;i++) {
