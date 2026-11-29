@@ -4,6 +4,8 @@
 #include "../boot/select-entry.c"
 static const char *text;
 static B recovery_present;
+static B secure_boot;
+static U secure_boot_status;
 static EFI_FILE root,file;
 static FS fs;
 static U close_file(EFI_FILE *f) {(void)f;return 0;}
@@ -15,12 +17,17 @@ static U open_file(EFI_FILE *f,EFI_FILE **out,C *path,U mode,U attr) {
 }
 static U open_volume(FS *f,EFI_FILE **out) {(void)f;*out=&root;return 0;}
 static U protocol(void *device,GUID *guid,void **out) {(void)device;assert(guid==&fs_guid);*out=&fs;return 0;}
+static U get_variable(C *name,GUID *guid,U32 *attr,U *n,void *out) {
+ (void)attr;assert(guid==&global_guid && *n==1 && equal(name,L"SecureBoot",11));
+ *(B *)out=secure_boot;
+ return secure_boot_status;
+}
 static void check(SYSTEM *st,const char *config,U mode,C *expected) {
  C entry[260];U n=0;text=config;U status=choose_entry(st,0,mode,entry,&n);
  if(expected){assert(status==0);assert(equal(entry,expected,n+1));}else assert(status!=0);
 }
 int main(void) {
- SERVICES bs={0};SYSTEM st={0};st.bs=&bs;bs.fn[16]=protocol;fs.open=open_volume;
+ SERVICES bs={0},rt={0};SYSTEM st={0};st.bs=&bs;st.rt=&rt;bs.fn[16]=protocol;rt.fn[6]=get_variable;fs.open=open_volume;
  root.fn[0]=open_file;root.fn[1]=close_file;file.fn[1]=close_file;file.fn[3]=read_file;
  check(&st,"timeout menu-disabled\ndefault linux.conf\n",1,L"linux-lts.conf");
  check(&st,"default linux-lts.conf\n",0,L"linux.conf");
@@ -29,6 +36,14 @@ int main(void) {
  check(&st,"default enzimos-new-root-linux-lts.conf\n",3,L"enzimos-new-root-linux-lts.conf");
  recovery_present=1;
  check(&st,"default enzimos-new-root-linux-lts.conf\n",2,L"enzimos-recovery-env.conf");
+ secure_boot=1;
+ check(&st,"default enzimos-new-root-linux-lts.conf\n",2,L"enzimos-new-root-linux-lts.conf");
+ secure_boot=0;
+ secure_boot_status=ERROR(7);
+ check(&st,"default linux.conf\n",2,L"linux.conf");
+ secure_boot_status=ERROR(14);
+ check(&st,"default linux.conf\n",2,L"enzimos-recovery-env.conf");
+ secure_boot_status=0;
  recovery_present=0;
  check(&st,"default linux.conf\ndefault other-linux.conf\n",0,0);
  check(&st,"default ../linux.conf\n",0,0);

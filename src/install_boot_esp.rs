@@ -129,6 +129,7 @@ pub(crate) fn observe(context: &Received, media: &Admitted) -> Result<Value> {
     context.recheck()?;
     media.recheck()?;
     Ok(
-        value!({"partition":number,"offset":offset/sector,"size":size/sector,"uuid":values[0],"loader":"\\EFI\\enzimos\\refind_x64.efi","label":"enzimOS"}),
+        value!({"partition":number,"offset":offset/sector,"size":size/sector,"uuid":values[0],
+            "loader":crate::install_boot_firmware::loader(&context.request["boot"]["security"]),"label":"enzimOS"}),
     )
 }

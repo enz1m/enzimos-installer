@@ -83,6 +83,11 @@ pub fn stdin() -> Result<()> {
         // the exact answer inode/identity checks, including partial-wipe failure.
         let notice = finalize_notice(&result, &success, || source.retire())?;
         let mut output = io::stdout().lock();
+        if source.boot_security.uses_shim()
+            && let Some(owner) = source.boot_security.material()
+        {
+            writeln!(output, "ENZIMOS_MOK_SHA1 {}", owner.mok_fingerprint())?;
+        }
         writeln!(output, "{notice}")?;
         output.flush()?;
         Ok(())

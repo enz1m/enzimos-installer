@@ -32,6 +32,10 @@ fn public_destination(name: &str) -> bool {
             | "boot/EFI/systemd/systemd-bootx64.efi"
             | "boot/EFI/BOOT/BOOTX64.EFI"
             | "boot/EFI/enzimos/refind_x64.efi"
+            | "boot/EFI/enzimos/shimx64.efi"
+            | "boot/EFI/enzimos/mmx64.efi"
+            | "boot/EFI/enzimos/grubx64.efi"
+            | "boot/EFI/enzimos/owner.cer"
             | "boot/EFI/enzimos/select-entry.efi"
             | "boot/EFI/enzimos/background.png"
             | "boot/EFI/enzimos/refind.conf"
@@ -128,7 +132,9 @@ pub(crate) fn validate(body: &Value, request: &Value, owner: &Value) -> Result<(
     }
     if !body["firmware"].is_null() {
         require(
-            body["security"]["firmware"]["uefi"] == true,
+            body["security"]["firmware"]["uefi"] == true
+                && body["firmware"]["partition"]["loader"]
+                    == crate::install_boot_firmware::loader(&body["security"]),
             "BIOS cannot publish EFI entry receipt",
         )?;
         crate::install_boot_firmware::validate(&body["firmware"])?;
@@ -186,6 +192,23 @@ pub(crate) fn validate(body: &Value, request: &Value, owner: &Value) -> Result<(
                     "completed UEFI boot receipt is incomplete",
                 )?;
             }
+        }
+        if body["security"]["owner"]["shim"] == true {
+            for (_, name, digest) in crate::install_boot_secure::SHIM_FILES {
+                require(
+                    files.get(name).is_some_and(|row| row["sha256"] == digest),
+                    "completed MOK boot receipt misses a pinned shim artifact",
+                )?;
+            }
+            require(
+                files.contains_key(crate::install_boot_secure::SHIM_LOADER)
+                    && files
+                        .get(crate::install_boot_secure::CERTIFICATE)
+                        .is_some_and(|row| {
+                            row["sha256"] == body["security"]["owner"]["certificate_sha256"]
+                        }),
+                "completed MOK boot receipt misses the signed second stage or enrollment certificate",
+            )?;
         }
     }
     Ok(())

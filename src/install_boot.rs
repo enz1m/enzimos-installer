@@ -58,6 +58,23 @@ pub fn install(context: &Received, media: &Admitted, configured: Value) -> Resul
     receipt::record(context, &body, false)?;
     receipt::advance(context, &mut body, "sources", &[])?;
     let theme = crate::install_boot_theme::prepare(context)?;
+    if let Some(owner) = source.boot_security.material() {
+        let releases = value!(
+            kernels
+                .iter()
+                .map(|(flavor, kernel)| (flavor, &kernel.release))
+                .collect::<BTreeMap<_, _>>()
+        );
+        enzimos_policy::secure_modules::sign_installed(
+            &context.target,
+            &releases,
+            owner,
+            &mut || {
+                context.recheck()?;
+                media.recheck()
+            },
+        )?;
+    }
     crate::install_config_tools::run_timeout(
         context,
         media,
@@ -206,7 +223,7 @@ pub fn install(context: &Received, media: &Admitted, configured: Value) -> Resul
                 "--label",
                 "enzimOS",
                 "--loader",
-                "\\EFI\\enzimos\\refind_x64.efi",
+                partition["loader"].as_str().unwrap(),
             ],
             &[],
             Duration::from_secs(120),

@@ -150,7 +150,12 @@ impl Source {
             require(test.is_none(), "unexpected test copy descriptor")?;
             None
         };
-        let boot_security = crate::boot_security_source::Source::observe(answers.encrypted)?;
+        let boot_security = crate::boot_security_source::Source::observe(
+            answers.encrypted,
+            answers.secure_boot,
+            !worker,
+            path,
+        )?;
         let mount = mount_identity::id(file.as_fd(), true)?;
         let source = Self {
             file,

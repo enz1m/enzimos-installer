@@ -63,6 +63,11 @@ fn run_with_lock(
     // All signed offline inputs and staged owner credentials are admitted before
     // the first disk mutation, then retained through the last worker and teardown.
     let media = Admitted::open_checked(source.answers.gpu, source.answers.verify_media)?;
+    if source.boot_security.uses_shim() {
+        for (file, _, sha256) in crate::install_boot_secure::SHIM_FILES {
+            crate::install_boot_secure::shim_member(&media, file, sha256)?;
+        }
+    }
     let session = match lock {
         Some(lock) => Session::with_lock(source, lock)?,
         None => Session::open(source)?,

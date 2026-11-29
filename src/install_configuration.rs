@@ -18,12 +18,16 @@ fn read(root: &File, name: &str) -> Result<String> {
     .map_err(|_| Error("installed configuration encoding".into()))
 }
 fn supports_rolling(root: &File, owner: u32) -> Result<bool> {
-    let Some(updates) =
-        files::optional_directory_relative(root, Path::new("usr/share/enzimos/updates"), Some(owner))?
+    let Some(updates) = files::optional_directory_relative(
+        root,
+        Path::new("usr/share/enzimos/updates"),
+        Some(owner),
+    )?
     else {
         return Ok(false);
     };
-    let Some(capability) = files::optional_relative(&updates, Path::new("rolling-supported"))? else {
+    let Some(capability) = files::optional_relative(&updates, Path::new("rolling-supported"))?
+    else {
         return Ok(false);
     };
     require(
@@ -61,6 +65,30 @@ fn material_for(
         c["luks_uuid"].as_str(),
         &cmdline,
     )?;
+    if let Some(policy) = source.boot_security.pcr_boot_option() {
+        let luks = json::string(&c["luks_uuid"])?;
+        let previous = format!("rd.luks.options={luks}=discard");
+        require(
+            result
+                .root_options
+                .split_whitespace()
+                .any(|option| option == previous),
+            "Secure Boot needs the reviewed encrypted root options",
+        )?;
+        result.root_options =
+            result
+                .root_options
+                .replacen(&previous, &format!("{previous},tpm2-device=auto"), 1);
+        result
+            .root_options
+            .push_str(&format!(" lockdown=integrity {policy}"));
+        let crypttab = format!(
+            "enzimos-crypt UUID={luks} none luks,discard,x-initrd.attach,tpm2-device=auto\n"
+        );
+        result
+            .files
+            .insert("etc/crypttab.initramfs".into(), crypttab.into_bytes());
+    }
     crate::install_power_profile::add(&mut result.files);
     if source.answers.flatpaks {
         result.files.insert(
@@ -246,6 +274,9 @@ pub fn validate(body: &Value, request: &Value, owner: &Value) -> Result<()> {
     }
     if !request["configuration"]["luks_uuid"].is_null() {
         names.push("etc/crypttab");
+        if entries.contains_key("etc/crypttab.initramfs") {
+            names.push("etc/crypttab.initramfs");
+        }
         names.push("etc/initcpio/install/enzimos-surface-keyboard");
     }
     require(

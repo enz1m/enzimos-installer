@@ -32,6 +32,10 @@ pub(crate) fn signatures(
         .iter()
         .map(std::string::ToString::to_string)
         .collect::<Vec<_>>();
+    let shim = body["security"]["owner"]["shim"] == true;
+    if shim {
+        names.push(crate::install_boot_secure::SHIM_LOADER.into());
+    }
     for flavor in ["linux", "linux-lts"] {
         let kernel = &body["files"][format!("boot/vmlinuz-{flavor}")]["sha256"];
         let initrd = &body["files"][format!("boot/initramfs-{flavor}.img")]["sha256"];
@@ -83,7 +87,7 @@ pub(crate) fn signatures(
     )?;
     require(
         enzimos_platform::json::decode(&config, 4096)?
-            == serde_json::json!({"schema":1,"mode":"owner-uki"}),
+            == serde_json::json!({"schema":1,"mode":if shim {"shim-mok-uki"} else {"owner-uki"}}),
         "installed owner boot policy differs",
     )?;
     artifacts::verify(root, &body["files"])

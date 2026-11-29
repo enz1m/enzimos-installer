@@ -41,6 +41,20 @@ fn typed_answers_refuse_overwrites_injection_and_conflicting_installation_choice
     assert!(answers::parse(&[b'x'; answers::MAX_FILE + 1]).is_err());
 }
 #[test]
+fn secure_boot_requires_a_saved_recovery_key_and_an_erase_layout() {
+    let recovery = ["cbdefghi"; 8].join("-");
+    let opt_in = format!("ENZIMOS_SECURE_BOOT=yes\nENZIMOS_RECOVERY_KEY={recovery}\n");
+    let parsed = answer(&format!("{BASE}{opt_in}")).unwrap();
+    assert!(parsed.secure_boot);
+    assert!(!parsed.review().to_string().contains(&recovery));
+    assert!(answer(&format!("{BASE}ENZIMOS_SECURE_BOOT=yes\n")).is_err());
+    let digest = "a".repeat(64);
+    let alongside = format!("ENZIMOS_PARTITION_MODE=alongside\nENZIMOS_PARTITION_PLAN={digest}\n");
+    assert!(answer(&format!("{BASE}{alongside}")).is_ok());
+    let result = answer(&format!("{BASE}{alongside}{opt_in}"));
+    assert!(matches!(result, Err(error) if error.to_string().contains("BitLocker")));
+}
+#[test]
 fn generated_storage_and_boot_configuration_preserve_independent_roles_and_encryption() {
     let a = answer(&format!("{BASE}ENZIMOS_TEST_CHECK=1\n")).unwrap();
     let fs = "00000000-0000-0000-0000-000000000001";

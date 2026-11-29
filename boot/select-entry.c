@@ -13,6 +13,7 @@ typedef struct { HEADER h; C *vendor; U32 revision; void *in_handle,*in,*out_han
 typedef struct { U32 revision; void *parent; SYSTEM *system; void *device,*path,*reserved; U32 options_size; C *options; void *base; U size; U32 code_type,data_type; void *unload; } IMAGE;
 static GUID image_guid={0x5b1b31a1,0x9562,0x11d2,{0x8e,0x3f,0,0xa0,0xc9,0x69,0x72,0x3b}};
 static GUID path_guid={0x09576e91,0x6d3f,0x11d2,{0x8e,0x39,0,0xa0,0xc9,0x69,0x72,0x3b}};
+static GUID global_guid={0x8be4df61,0x93ca,0x11d2,{0xaa,0x0d,0x00,0xe0,0x98,0x03,0x2b,0x8c}};
 static GUID loader_guid={0x4a67b082,0x0a4c,0x41cf,{0xb6,0xc7,0x44,0x0b,0x29,0xbb,0x8c,0x4f}};
 static GUID recovery_guid={0xdac8e170,0x20d1,0x4c6d,{0x9e,0x2f,0x56,0xd0,0x3a,0x6f,0x71,0x93}};
 #define ERROR(n) (0x8000000000000000ULL | (n))
@@ -39,6 +40,11 @@ static B suffix(C *entry,U n,C *tail,U length) {
  if(n<length)return 0;
  for(U i=0;i<length;i++)if(entry[n-length+i]!=tail[i])return 0;
  return n==length || entry[n-length-1]=='-';
+}
+static B secure_boot_disabled(SYSTEM *st) {
+ B enabled=1;U size=sizeof(enabled);
+ U status=((GET)st->rt->fn[6])(L"SecureBoot",&global_guid,0,&size,&enabled);
+ return status==ERROR(14) || (!status && size==sizeof(enabled) && enabled==0);
 }
 /* Read the actual default on this ESP, including changes made by offline recovery.
  * The graphical menu never caches a root/generation identity for kernel choices. */
@@ -73,9 +79,8 @@ static U choose_entry(SYSTEM *st,void *device,U mode,C *entry,U *length) {
  if(suffix(entry,n,L"linux-lts.conf",14))base=n-14;
  else if(suffix(entry,n,L"linux.conf",10))base=n-10;
  else {status=ERROR(2);goto done;}
- if(mode==2) {
-  /* The independent recovery environment, when installed, replaces the
-   * recovery screen that runs from the installed root. */
+ /* The independent environment boots a split kernel and initrd from the ESP. */
+ if(mode==2 && secure_boot_disabled(st)) {
   static C env[]=L"enzimos-recovery-env.conf";
   status=((OPEN_EFI_FILE)root->fn[0])(root,&file,L"\\loader\\entries\\enzimos-recovery-env.conf",1,0);
   if(!status) {

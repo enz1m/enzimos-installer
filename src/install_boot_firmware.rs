@@ -6,6 +6,15 @@ use std::{collections::BTreeMap, path::Path};
 const EFI: &str = "/sys/firmware/efi/efivars";
 const GUID: &str = "8be4df61-93ca-11d2-aa0d-00e098032b8c";
 const LOADER: &str = "\\EFI\\enzimos\\refind_x64.efi";
+const SHIM: &str = "\\EFI\\enzimos\\shimx64.efi";
+
+pub(crate) fn loader(security: &Value) -> &'static str {
+    if security["owner"]["shim"] == true {
+        SHIM
+    } else {
+        LOADER
+    }
+}
 fn entry_name(name: &str) -> bool {
     name.len() == 45
         && name.starts_with("Boot")
@@ -205,7 +214,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Value> {
     let loader = String::from_utf16(&units[..units.len() - 1])
         .map_err(|_| Error("EFI loader encoding".into()))?;
     require(
-        loader == LOADER && number > 0 && size > 0,
+        matches!(loader.as_str(), LOADER | SHIM) && number > 0 && size > 0,
         "new EFI entry loader or partition bound",
     )?;
     Ok(
@@ -256,7 +265,7 @@ pub(crate) fn validate(body: &Value) -> Result<()> {
             .is_some_and(|n| n > 0 && n <= u64::from(u32::MAX))
             && body["partition"]["offset"].is_u64()
             && body["partition"]["size"].as_u64().is_some_and(|n| n > 0)
-            && body["partition"]["loader"] == LOADER
+            && matches!(body["partition"]["loader"].as_str(), Some(LOADER | SHIM))
             && body["partition"]["label"] == "enzimOS",
         "EFI partition binding scalar types",
     )?;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Format only the exact partitions from this boot's successful native erase.
 use crate::{answer_source::Source, disk_guard::Disk, erase};
-use enzimos_platform::{Error, Result, files, json, mount_identity, process, require};
+use enzimos_platform::{Error, Result, files, json, memfile, mount_identity, process, require};
 use enzimos_policy::{block, topology};
 use serde_json::{Value, json as value};
 use std::{
@@ -164,20 +164,39 @@ impl PartitionFile {
         input: &[u8],
         timeout: Duration,
     ) -> Result<Vec<u8>> {
+        self.run_with_descriptors(source, disk, program, args, input, timeout, &[])
+    }
+    fn run_with_descriptors(
+        &self,
+        source: &Source,
+        disk: &Disk,
+        program: &str,
+        args: &[&str],
+        input: &[u8],
+        timeout: Duration,
+        extra: &[std::os::fd::BorrowedFd<'_>],
+    ) -> Result<Vec<u8>> {
         source.recheck()?;
         self.recheck(disk)?;
         let write = match program {
             "/usr/bin/wipefs" | "/usr/bin/mkfs.fat" | "/usr/bin/mkfs.btrfs" => {
                 Some(self.epoch.begin("partition-format")?)
             }
-            "/usr/bin/cryptsetup" if args.first() == Some(&"luksFormat") => {
+            "/usr/bin/cryptsetup"
+                if matches!(
+                    args.first().copied(),
+                    Some("luksFormat" | "luksAddKey" | "token")
+                ) =>
+            {
                 Some(self.epoch.begin("partition-format")?)
             }
+            "/usr/bin/cryptsetup" if args.first() == Some(&"open") => None,
             "/usr/bin/blkid" => None,
             _ => return Err(Error("partition tool outside closed role registry".into())),
         };
-        let output =
-            process::run_with_fds(program, args, input, timeout, 65536, &[self.file.as_fd()])?;
+        let mut descriptors = vec![self.file.as_fd()];
+        descriptors.extend_from_slice(extra);
+        let output = process::run_with_fds(program, args, input, timeout, 65536, &descriptors)?;
         require(
             output.status.success(),
             "partition tool failed; this attempt cannot be replayed",
@@ -191,6 +210,63 @@ impl PartitionFile {
         self.recheck(disk)?;
         source.recheck()?;
         Ok(output.stdout)
+    }
+
+    fn install_recovery_key(
+        &self,
+        source: &Source,
+        disk: &Disk,
+        password: &[u8],
+        recovery: &[u8],
+    ) -> Result<()> {
+        let old_key = memfile::sealed("enzimos-existing-unlock", password)?;
+        let new_key = memfile::sealed("enzimos-recovery-unlock", recovery)?;
+        self.run_with_descriptors(
+            source,
+            disk,
+            "/usr/bin/cryptsetup",
+            &[
+                "luksAddKey",
+                "--batch-mode",
+                "--key-file",
+                "@fd:1",
+                "--new-keyfile",
+                "@fd:2",
+                "--new-key-slot",
+                "1",
+                "@fd:0",
+            ],
+            &[],
+            Duration::from_secs(600),
+            &[old_key.as_fd(), new_key.as_fd()],
+        )?;
+        self.run(
+            source,
+            disk,
+            "/usr/bin/cryptsetup",
+            &["token", "import", "--json-file", "-", "@fd:0"],
+            br#"{"type":"systemd-recovery","keyslots":["1"]}"#,
+            Duration::from_secs(60),
+        )?;
+        self.run(
+            source,
+            disk,
+            "/usr/bin/cryptsetup",
+            &[
+                "open",
+                "--type",
+                "luks2",
+                "--test-passphrase",
+                "--key-slot",
+                "1",
+                "--key-file",
+                "-",
+                "@fd:0",
+            ],
+            recovery,
+            Duration::from_secs(120),
+        )?;
+        Ok(())
     }
 }
 pub fn admitted_receipt<'a>(body: &'a Value, boot: &str, disk: &Value) -> Result<&'a Value> {
@@ -320,6 +396,9 @@ pub(crate) fn apply_session(
                 password.as_bytes(),
                 Duration::from_secs(600),
             )?;
+            if let Some(recovery) = &source.answers.recovery_key {
+                root.install_recovery_key(source, disk, password.as_bytes(), recovery.as_bytes())?;
+            }
             "crypto_LUKS"
         } else {
             root.run(

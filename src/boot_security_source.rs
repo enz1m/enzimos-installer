@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: MIT
 //! Retain explicitly staged owner credentials; never enroll or replace firmware keys.
 use enzimos_platform::{Error, Result, files, json, mount_identity, require};
-use enzimos_policy::secure_boot;
+use enzimos_policy::{secure_boot, secure_pcr::PolicyKey};
 use serde_json::{Value, json as value};
 use std::{
     collections::BTreeMap,
     fs::File,
     os::{fd::AsFd, unix::fs::MetadataExt},
-    path::Path,
+    path::{Path, PathBuf},
 };
 const PATH: &str = "/run/enzimos-owner-key";
 pub(crate) struct Source {
     firmware: Value,
+    shim: bool,
+    path: PathBuf,
     directory: Option<File>,
     binding: Value,
     files: Vec<(&'static str, File, files::FileIdentity, u64)>,
     material: Option<secure_boot::Material>,
+    pcr: Option<PolicyKey>,
 }
 fn directory(file: &File) -> Result<Value> {
     let m = file.metadata()?;
@@ -29,15 +32,40 @@ fn directory(file: &File) -> Result<Value> {
 }
 impl Source {
     #[allow(unsafe_code, reason = "Linux syscall ABI (getrlimit, prctl).")]
-    pub(crate) fn observe(encrypted: bool) -> Result<Self> {
+    pub(crate) fn observe(
+        encrypted: bool,
+        shim: bool,
+        original_caller: bool,
+        answers: &Path,
+    ) -> Result<Self> {
         crate::setup::live()?;
         let firmware = secure_boot::firmware()?;
+        let path = if shim {
+            require(
+                secure_boot::enforcing_shim()?,
+                "Secure Boot installation requires booting the signed shim media with validation active",
+            )?;
+            files::ensure_directory(Path::new("/run/enzimos-install-native"), 0o700, 0)?;
+            let parent = Path::new("/run/enzimos-install-native/owner-keys");
+            files::ensure_directory(parent, 0o700, 0)?;
+            let path = parent.join(json::sha256(answers.as_os_str().as_encoded_bytes()));
+            if original_caller && !path.exists() {
+                secure_boot::Material::generate()?.write_new(&path, 0)?;
+                PolicyKey::generate()?.write(&files::directory(&path, Some(0))?)?;
+            }
+            path
+        } else {
+            PathBuf::from(PATH)
+        };
         let mut this = Self {
             firmware,
+            shim,
+            path,
             directory: None,
             binding: Value::Null,
             files: Vec::new(),
             material: None,
+            pcr: None,
         };
         if this.firmware["enabled"] == true {
             require(
@@ -52,10 +80,16 @@ impl Source {
                     && core.rlim_max == 0,
                 "staged owner credentials require protected installer process before reading",
             )?;
-            let dir = files::directory(Path::new(PATH), Some(0))?;
+            let dir = files::directory(&this.path, Some(0)).map_err(|error| {
+                if this.shim {
+                    error
+                } else {
+                    Error("Enable Secure Boot installation or stage the enrolled owner credentials before proceeding".into())
+                }
+            })?;
             let shape = directory(&dir)?;
             let mut members = BTreeMap::new();
-            for name in ["owner.key", "owner.crt", "owner.cer"] {
+            for (name, mode) in credential_files(shim) {
                 let file = files::open_relative(&dir, Path::new(name))?;
                 let m = file.metadata()?;
                 require(
@@ -64,7 +98,7 @@ impl Source {
                         && m.nlink() == 1
                         && m.len() > 0
                         && m.len() <= 16384
-                        && m.mode() & 0o7777 == if name == "owner.key" { 0o600 } else { 0o644 },
+                        && m.mode() & 0o7777 == mode,
                     "staged owner credential protection or size",
                 )?;
                 let mount = mount_identity::id(file.as_fd(), true)?;
@@ -75,18 +109,17 @@ impl Source {
                 members.insert(name, files::identity(&m));
                 this.files.push((name, file, files::identity(&m), mount));
             }
-            let material = secure_boot::credentials_at(Path::new(PATH))?;
-            let db = files::read(
-                &Path::new(secure_boot::EFI).join(secure_boot::DB),
-                1024 * 1024,
-                Some(0),
-                false,
-            )?;
+            let material = secure_boot::Material::load(&this.path, 0)?;
+            let db = trust_database(shim)?;
             require(
-                secure_boot::db_contains(&db, &material.der)?,
+                shim || secure_boot::db_contains(&db, &material.der)?,
                 "original owner enrollment changed during credential admission",
             )?;
             this.binding = value!({"directory":shape,"files":members,"certificate_sha256":json::sha256(&material.der),"enrolled_db_sha256":json::sha256(&db)});
+            if shim {
+                this.binding["shim"] = value!(true);
+                this.pcr = Some(PolicyKey::load(&dir)?);
+            }
             this.directory = Some(dir);
             this.material = Some(material);
         }
@@ -102,7 +135,7 @@ impl Source {
         if let Some(held) = &self.directory {
             require(
                 directory(held)? == self.binding["directory"]
-                    && directory(&files::directory(Path::new(PATH), Some(0))?)?
+                    && directory(&files::directory(&self.path, Some(0))?)?
                         == self.binding["directory"],
                 "original staged owner credential directory changed",
             )?;
@@ -116,18 +149,11 @@ impl Source {
                     "original staged owner credential inode or mount changed",
                 )?;
             }
-            // Enrollment is observed, never changed. A removed certificate stops
-            // the job even when SecureBoot's enabled/setup flags stay unchanged.
-            let db = files::read(
-                &Path::new(secure_boot::EFI).join(secure_boot::DB),
-                1024 * 1024,
-                Some(0),
-                false,
-            )?;
+            let db = trust_database(self.shim)?;
             require(
-                secure_boot::db_contains(&db, &self.material.as_ref().unwrap().der)?
+                (self.shim || secure_boot::db_contains(&db, &self.material.as_ref().unwrap().der)?)
                     && json::sha256(&db) == self.binding["enrolled_db_sha256"],
-                "original staged owner certificate is no longer enrolled",
+                "original boot trust or enrolled owner certificate changed",
             )?;
         }
         Ok(())
@@ -141,6 +167,15 @@ impl Source {
     pub(crate) fn descriptor(&self) -> Result<Option<&File>> {
         self.recheck()?;
         Ok(self.directory.as_ref())
+    }
+    pub(crate) fn uses_shim(&self) -> bool {
+        self.shim
+    }
+    pub(crate) fn material(&self) -> Option<&secure_boot::Material> {
+        self.material.as_ref()
+    }
+    pub(crate) fn pcr_boot_option(&self) -> Option<String> {
+        self.pcr.as_ref().map(PolicyKey::boot_option)
     }
     pub(crate) fn install(&self, target: &File) -> Result<()> {
         self.recheck()?;
@@ -159,6 +194,15 @@ impl Source {
             Path::new("/mnt/enzimos/var/lib/enzimos-control/secure-boot"),
             0,
         )?;
+        if let Some(pcr) = &self.pcr {
+            let directory = files::create_directory(
+                Path::new("/mnt/enzimos/var/lib/enzimos-control/tpm-policy"),
+                0o700,
+                0,
+            )?;
+            pcr.write(&directory)?;
+            control.sync_all()?;
+        }
         let copied = secure_boot::Material::load(
             Path::new("/mnt/enzimos/var/lib/enzimos-control/secure-boot"),
             0,
@@ -182,9 +226,49 @@ impl Source {
             copied.der == original.der && copied.pem == original.pem,
             "installed owner authority differs from explicitly staged enrolled credentials",
         )?;
+        if let Some(pcr) = &self.pcr {
+            let installed = PolicyKey::load(&files::directory(
+                Path::new("/mnt/enzimos/var/lib/enzimos-control/tpm-policy"),
+                Some(0),
+            )?)?;
+            require(
+                installed.boot_option() == pcr.boot_option(),
+                "installed PCR authority differs from the original key",
+            )?;
+        }
         self.recheck()?;
         Ok(Some(json::sha256(&copied.pem)))
     }
+}
+
+fn trust_database(shim: bool) -> Result<Vec<u8>> {
+    if shim {
+        require(
+            secure_boot::enforcing_shim()?,
+            "original shim validation changed",
+        )?;
+    }
+    files::read(
+        &Path::new(secure_boot::EFI).join(if shim {
+            secure_boot::MOK
+        } else {
+            secure_boot::DB
+        }),
+        1024 * 1024,
+        Some(0),
+        false,
+    )
+}
+fn credential_files(shim: bool) -> impl Iterator<Item = (&'static str, u32)> {
+    [
+        ("owner.key", 0o600),
+        ("owner.crt", 0o644),
+        ("owner.cer", 0o644),
+        ("pcr.key", 0o600),
+        ("pcr.pem", 0o600),
+    ]
+    .into_iter()
+    .take(if shim { 5 } else { 3 })
 }
 fn filesystem_equal(a: &File, b: &File) -> Result<bool> {
     Ok(enzimos_policy::filesystem::observe(a.as_fd())?
@@ -208,7 +292,11 @@ pub(crate) fn validate(body: &Value) -> Result<()> {
         let owner = &body["owner"];
         json::fields(
             owner,
-            "directory files certificate_sha256 enrolled_db_sha256",
+            if owner["shim"] == true {
+                "directory files certificate_sha256 enrolled_db_sha256 shim"
+            } else {
+                "directory files certificate_sha256 enrolled_db_sha256"
+            },
         )?;
         json::fields(&owner["directory"], "mount inode")?;
         let a = owner["directory"]["inode"]
@@ -225,13 +313,17 @@ pub(crate) fn validate(body: &Value) -> Result<()> {
                 && owner["directory"]["mount"].as_u64().is_some_and(|n| n > 0),
             "staged owner directory private unique identity",
         )?;
-        json::fields(&owner["files"], "owner.key owner.crt owner.cer")?;
-        for name in ["owner.key", "owner.crt", "owner.cer"] {
-            crate::private_file::validate_inode(
-                &owner["files"][name],
-                if name == "owner.key" { 0o600 } else { 0o644 },
-                16384,
-            )?;
+        let shim = owner["shim"] == true;
+        json::fields(
+            &owner["files"],
+            if shim {
+                "owner.key owner.crt owner.cer pcr.key pcr.pem"
+            } else {
+                "owner.key owner.crt owner.cer"
+            },
+        )?;
+        for (name, mode) in credential_files(shim) {
+            crate::private_file::validate_inode(&owner["files"][name], mode, 16384)?;
             require(
                 owner["files"][name][2].as_u64().is_some_and(|n| n > 0),
                 "staged owner credential is empty",

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 pub const MAX_FILE: usize = 64 * 1024;
-const KEYS: &str = "ENZIMOS_PARTITION_MODE ENZIMOS_PARTITION_PLAN ENZIMOS_FLATPAKS ENZIMOS_DESKTOP ENZIMOS_GPU_DRIVER ENZIMOS_DISK ENZIMOS_DISK_SEQUENCE ENZIMOS_ERASE_CONFIRM ENZIMOS_HOSTNAME ENZIMOS_USER ENZIMOS_FULLNAME ENZIMOS_PASSWORD ENZIMOS_ENCRYPT ENZIMOS_PASSPHRASE ENZIMOS_TIMEZONE ENZIMOS_LOCALE ENZIMOS_KEYMAP ENZIMOS_FINISH ENZIMOS_TEST_CHECK ENZIMOS_SWAP_MIB ENZIMOS_XKB_LAYOUT ENZIMOS_VERIFY_MEDIA";
+const KEYS: &str = "ENZIMOS_PARTITION_MODE ENZIMOS_PARTITION_PLAN ENZIMOS_FLATPAKS ENZIMOS_DESKTOP ENZIMOS_GPU_DRIVER ENZIMOS_DISK ENZIMOS_DISK_SEQUENCE ENZIMOS_ERASE_CONFIRM ENZIMOS_HOSTNAME ENZIMOS_USER ENZIMOS_FULLNAME ENZIMOS_PASSWORD ENZIMOS_ENCRYPT ENZIMOS_SECURE_BOOT ENZIMOS_PASSPHRASE ENZIMOS_RECOVERY_KEY ENZIMOS_TIMEZONE ENZIMOS_LOCALE ENZIMOS_KEYMAP ENZIMOS_FINISH ENZIMOS_TEST_CHECK ENZIMOS_SWAP_MIB ENZIMOS_XKB_LAYOUT ENZIMOS_VERIFY_MEDIA";
 pub type Values = BTreeMap<String, Zeroizing<String>>;
 pub fn parse(bytes: &[u8]) -> Result<Values> {
     require(
@@ -61,7 +61,9 @@ pub struct Answers {
     pub fullname: String,
     pub password: Zeroizing<String>,
     pub encrypted: bool,
+    pub secure_boot: bool,
     pub passphrase: Option<Zeroizing<String>>,
+    pub recovery_key: Option<Zeroizing<String>>,
     pub timezone: String,
     pub locale: String,
     pub keymap: String,
@@ -174,7 +176,33 @@ impl Answers {
             "administrator password size bound",
         )?;
         let encrypted = boolean(&take(&mut values, "ENZIMOS_ENCRYPT", Some("yes"))?)?;
+        let secure_boot = boolean(&take(&mut values, "ENZIMOS_SECURE_BOOT", Some("no"))?)?;
+        require(
+            !secure_boot || encrypted,
+            "Secure Boot requires disk encryption",
+        )?;
+        require(
+            !secure_boot || partition == Partition::Erase,
+            "Secure Boot alongside installation requires Windows and BitLocker qualification",
+        )?;
         let secret = take(&mut values, "ENZIMOS_PASSPHRASE", Some(""))?;
+        let recovery = take(&mut values, "ENZIMOS_RECOVERY_KEY", Some(""))?;
+        require(
+            if secure_boot {
+                recovery.len() == 71
+                    && recovery != secret
+                    && recovery.bytes().enumerate().all(|(index, byte)| {
+                        if index % 9 == 8 {
+                            byte == b'-'
+                        } else {
+                            b"cbdefghijklnrtuv".contains(&byte)
+                        }
+                    })
+            } else {
+                recovery.is_empty()
+            },
+            "Secure Boot installation needs a saved recovery key",
+        )?;
         require(
             (encrypted && !secret.is_empty() && secret.len() <= 1000)
                 || (!encrypted && secret.is_empty()),
@@ -265,7 +293,9 @@ impl Answers {
             fullname,
             password,
             encrypted,
+            secure_boot,
             passphrase: if encrypted { Some(secret) } else { None },
+            recovery_key: if secure_boot { Some(recovery) } else { None },
             timezone,
             locale,
             keymap,
