@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
-//! Retain the read-only ISO actually used by this live boot.
-use crate::{live_context, media_manifest};
+//! Retain the read-only installation medium used by this live boot.
+use crate::{
+    live_context::{self, MEDIA_FILESYSTEMS, MEDIA_ROOT as ROOT},
+    media_manifest,
+};
 use enzimos_platform::{
     Error, Result, files, json, mount_identity, mountinfo, require, stream_copy,
 };
@@ -14,7 +17,6 @@ use std::{
     },
     path::{Path, PathBuf},
 };
-const ROOT: &str = "/run/enzimos-live/media";
 /// Media directories whose `repo/` is an OSTree sideload repository (one per remote).
 pub(crate) const SIDELOAD_DIRECTORIES: [&str; 2] = ["flatpak", "flatpak-enzimos"];
 pub(crate) fn member_path(name: &str) -> PathBuf {
@@ -75,7 +77,9 @@ impl Media {
         let mut attributes: libc::statvfs = unsafe { std::mem::zeroed() };
         require(
             unsafe { libc::fstatfs(self.root.as_raw_fd(), &mut stat) } == 0
-                && stat.f_type == 0x9660
+                && MEDIA_FILESYSTEMS
+                    .iter()
+                    .any(|(kind, magic)| self.row.filesystem == *kind && stat.f_type == *magic)
                 && unsafe { libc::fstatvfs(self.root.as_raw_fd(), &mut attributes) } == 0
                 && attributes.f_flag & libc::ST_RDONLY != 0
                 && mount_identity::id(named.as_fd(), true)? == self.mount

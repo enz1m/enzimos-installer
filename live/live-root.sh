@@ -1,17 +1,57 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: MIT
-# Initramfs: assemble the enzimOS live root at /sysroot. The install medium (label
-# ENZIMOS_INSTALL) carries enzimos/live.sfs, a read-only squashfs; a RAM overlay makes it
-# writable. The medium stays mounted at /run/enzimos-live/media (moved with /run).
+# Initramfs: assemble /sysroot from the medium's read-only squashfs and a RAM overlay.
+# The medium stays mounted at /run/enzimos-live/media across switch-root.
 set -euo pipefail
 export PATH=/usr/bin
 base=/run/enzimos-live
 mkdir -p "$base/media" "$base/lower" "$base/rw"
-for _ in $(seq 90); do media=$(blkid -L ENZIMOS_INSTALL 2>/dev/null || true); [[ -n $media ]] && break; sleep 1; udevadm settle --timeout=5 || true; done
-[[ -n ${media:-} ]] || { echo 'enzimOS: install medium (label ENZIMOS_INSTALL) not found' >&2; exit 1; }
-# Rock Ridge records retain the ISO creator's host UID. The medium is public,
-# immutable input; normalize its view without trusting creator ownership/modes.
-mount -t iso9660 -o ro,nodev,nosuid,noexec,uid=0,gid=0,mode=0444,dmode=0555,overriderockperm "$media" "$base/media"
+
+mount_media() {
+    local device=$1 kind options
+    kind=$(blkid -p -s TYPE -o value -- "$device") || return 1
+    options=ro,nodev,nosuid,noexec,uid=0,gid=0
+    case $kind in
+        iso9660) options+=,mode=0444,dmode=0555,overriderockperm ;;
+        vfat|exfat) options+=,fmask=0333,dmask=0222 ;;
+        *) return 1 ;;
+    esac
+    mount -t "$kind" -o "$options" -- "$device" "$base/media" || return 1
+    local payload=$base/media/enzimos
+    if [[ -d $payload && ! -L $payload &&
+          -f $payload/live.sfs && ! -L $payload/live.sfs &&
+          -f $payload/manifest.json && ! -L $payload/manifest.json &&
+          -f $payload/SHA256SUMS && ! -L $payload/SHA256SUMS ]]; then
+        return 0
+    fi
+    umount -- "$base/media" || exit 1
+    return 1
+}
+
+find_media() {
+    local preferred device
+    preferred=$(blkid -c /dev/null -L ENZIMOS_INSTALL 2>/dev/null) || preferred=
+    if [[ -n $preferred ]] && mount_media "$preferred"; then
+        return 0
+    fi
+    while IFS= read -r device; do
+        if [[ $device != "$preferred" ]] && mount_media "$device"; then
+            return 0
+        fi
+    done < <(blkid -c /dev/null -o device)
+    return 1
+}
+
+found=
+for _ in $(seq 90); do
+    if find_media; then
+        found=1
+        break
+    fi
+    sleep 1
+    udevadm settle --timeout=5 || true
+done
+[[ $found ]] || { echo 'enzimOS: install medium not found' >&2; exit 1; }
 mount -t squashfs -o ro,loop "$base/media/enzimos/live.sfs" "$base/lower"
 mount -t tmpfs -o mode=0755,size=75% enzimos-live-rw "$base/rw"
 mkdir -p "$base/rw/upper" "$base/rw/work"
