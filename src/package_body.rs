@@ -1,10 +1,70 @@
 // SPDX-License-Identifier: MIT
 //! Initial Arch installation from the admitted read-only pool, with no sync/fetch.
 use crate::{media_packages::Admitted, package_handoff::Received, package_job};
-use enzimos_platform::{Error, Result, files, json, memfile, process, require};
+use enzimos_platform::{Error, Result, files, json, memfile, mount_identity, process, require};
 use enzimos_policy::authority;
 use serde_json::{Value, json as value};
-use std::{collections::BTreeMap, fs::File, os::fd::AsFd, path::Path, time::Duration};
+use std::{
+    collections::BTreeMap,
+    ffi::CString,
+    fs::File,
+    os::{
+        fd::{AsFd, AsRawFd},
+        unix::fs::MetadataExt,
+    },
+    path::Path,
+    time::Duration,
+};
+
+const EXTRACTION: &str = ".enzimos-system-image";
+
+#[allow(
+    unsafe_code,
+    reason = "Linux renameat2 preserves the inode and refuses an occupied path."
+)]
+fn move_image_children(source: &File, target: &File, prefix: &Path, mount: u64) -> Result<()> {
+    let owner = target.metadata()?.uid();
+    require(
+        mount_identity::id(source.as_fd(), true)? == mount
+            && mount_identity::id(target.as_fd(), true)? == mount,
+        "system image staging or destination crossed the retained target mount",
+    )?;
+    let source_path = format!("/proc/self/fd/{}", source.as_raw_fd());
+    for name in files::directory_names(source, 256)? {
+        let path = prefix.join(&name);
+        if matches!(
+            path.to_str(),
+            Some("etc" | "etc/pacman.d" | "var" | "var/lib")
+        ) {
+            // These directories already hold the installer's protected subvolume mounts.
+            let child = files::directory_relative(source, Path::new(&name), Some(owner))?;
+            let destination = files::directory_relative(target, Path::new(&name), Some(owner))?;
+            move_image_children(&child, &destination, &path, mount)?;
+            std::fs::remove_dir(Path::new(&source_path).join(name))?;
+        } else {
+            let name = CString::new(name.as_encoded_bytes())
+                .map_err(|_| Error("invalid system image member name".into()))?;
+            let result = unsafe {
+                libc::renameat2(
+                    source.as_raw_fd(),
+                    name.as_ptr(),
+                    target.as_raw_fd(),
+                    name.as_ptr(),
+                    libc::RENAME_NOREPLACE,
+                )
+            };
+            if result != 0 {
+                return Err(Error(format!(
+                    "publish system image member {}: {}",
+                    path.display(),
+                    std::io::Error::last_os_error(),
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn config() -> String {
     "[options]\nArchitecture = x86_64\nCacheDir = /run/enzimos-live/media/enzimos/packages\nLogFile = /var/log/pacman-install.log\nSigLevel = Required TrustedOnly DatabaseOptional\nLocalFileSigLevel = Required TrustedOnly\nCheckSpace\n".into()
 }
@@ -139,29 +199,119 @@ pub fn install(context: &Received, media: &Admitted) -> Result<Value> {
     let root = Path::new("/mnt/enzimos");
     let authority = crate::install_authority::Fresh::observe(&context.target)?;
     authority.empty()?;
-    for path in ["var/lib/pacman", "etc/tmpfiles.d"] {
-        files::ensure_directory(&root.join(path), 0o755, 0)?;
-    }
     require(
-        std::fs::read_dir(root.join("var/lib/pacman"))?
-            .next()
-            .is_none(),
+        !root.join("var/lib/pacman/local").exists(),
         "initial package database must be empty; no adoption or replay",
     )?;
-    for (name, body) in [
-        ("portables.conf", "d /var/lib/portables 0700 root root -\n"),
-        (
-            "systemd-nspawn.conf",
-            "d /var/lib/machines 0700 root root -\nR! /var/lib/machines/.#*\nR! /.#machine.*\n",
-        ),
-    ] {
-        files::atomic(
-            &root.join("etc/tmpfiles.d").join(name),
-            body.as_bytes(),
-            0o644,
-            Some(0),
-            false,
+    if let Some(image) = &media.system_image {
+        // unsquashfs temporarily changes its destination mode, which is part
+        // of the supervised mount identity. Move the extracted children in-place.
+        let staging =
+            files::create_directory_relative(&context.target, Path::new(EXTRACTION), 0o700, 0)?;
+        let output = process::run_pinned(
+            "/usr/bin/unsquashfs",
+            media.images.get("/usr/bin/unsquashfs")?,
+            &[
+                "-processors",
+                "4",
+                "-no-progress",
+                "-quiet",
+                "-strict-errors",
+                "-force",
+                "-dest",
+                "@fd-dir:0",
+                "-excludes",
+                "@fd:1",
+                "boot",
+                "dev",
+                "etc/pacman.d/gnupg",
+                "home",
+                "proc",
+                "run",
+                "swap",
+                "sys",
+                "var/lib/enzimos-control",
+            ],
+            &[],
+            Duration::from_secs(package_job::RUNTIME_SECONDS - 60),
+            8 * 1024 * 1024,
+            &[staging.as_fd(), image.source.as_fd()],
         )?;
+        require(
+            output.status.success(),
+            &format!(
+                "shared system image extraction failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ),
+        )?;
+        context.recheck()?;
+        media.recheck()?;
+        move_image_children(
+            &staging,
+            &context.target,
+            Path::new(""),
+            mount_identity::id(context.target.as_fd(), true)?,
+        )?;
+        std::fs::remove_dir(root.join(EXTRACTION))?;
+        context.recheck()?;
+        authority.empty()?;
+        database(&context.target, &image.inventory)?;
+        let esp = files::directory_relative(&context.target, Path::new("boot"), Some(0))?;
+        let mode = files::public_file_mode(&esp)?;
+        let unsquashfs = media.images.get("/usr/bin/unsquashfs")?;
+        for member in ["boot/amd-ucode.img", "boot/intel-ucode.img"] {
+            let bytes = process::run_pinned(
+                "/usr/bin/unsquashfs",
+                unsquashfs,
+                &["-processors", "2", "-cat", "@fd:0", member],
+                &[],
+                Duration::from_secs(30),
+                32 * 1024 * 1024,
+                &[image.source.as_fd()],
+            )?;
+            require(
+                bytes.status.success() && !bytes.stdout.is_empty(),
+                "shared image microcode extraction failed",
+            )?;
+            let name = Path::new(Path::new(member).file_name().unwrap());
+            files::atomic_relative(
+                &esp,
+                name,
+                &bytes.stdout,
+                mode,
+                Some(0),
+                false,
+                32 * 1024 * 1024,
+            )?;
+        }
+        if media.selected.is_empty() {
+            return result(context, media, &image.inventory);
+        }
+    } else {
+        for path in ["var/lib/pacman", "etc/tmpfiles.d"] {
+            files::ensure_directory(&root.join(path), 0o755, 0)?;
+        }
+        require(
+            std::fs::read_dir(root.join("var/lib/pacman"))?
+                .next()
+                .is_none(),
+            "initial package database must be empty; no adoption or replay",
+        )?;
+        for (name, body) in [
+            ("portables.conf", "d /var/lib/portables 0700 root root -\n"),
+            (
+                "systemd-nspawn.conf",
+                "d /var/lib/machines 0700 root root -\nR! /var/lib/machines/.#*\nR! /.#machine.*\n",
+            ),
+        ] {
+            files::atomic(
+                &root.join("etc/tmpfiles.d").join(name),
+                body.as_bytes(),
+                0o644,
+                Some(0),
+                false,
+            )?;
+        }
     }
     let work = Path::new("/run/enzimos-install-native").join(format!(
         "pacman-{}",
@@ -194,8 +344,12 @@ pub fn install(context: &Received, media: &Admitted) -> Result<Value> {
             package.identity["name"] == "pacman" && media.selected.contains(&package.filename)
         })
         .collect::<Vec<_>>();
-    require(pacman.len() == 1, "selected verified pacman identity count")?;
-    let args = bootstrap_arguments(&media.selected, &pacman[0].filename)?;
+    let args = if media.system_image.is_some() {
+        arguments(&media.selected)?
+    } else {
+        require(pacman.len() == 1, "selected verified pacman identity count")?;
+        bootstrap_arguments(&media.selected, &pacman[0].filename)?
+    };
     context.recheck()?;
     media.recheck()?;
     let output = process::run_pinned(
@@ -239,29 +393,74 @@ pub fn install(context: &Received, media: &Admitted) -> Result<Value> {
             "offline pacman changed the approved verification authority",
         )?;
     }
-    let expected = media
-        .packages
-        .iter()
-        .filter(|p| media.selected.contains(&p.filename))
-        .map(|p| {
-            (
-                p.identity["name"].as_str().unwrap().to_owned(),
-                p.identity["version"].as_str().unwrap().to_owned(),
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
+    let expected = crate::native_package_body::expected(media, package_job::ARCH)?;
     database(&context.target, &expected)?;
     authority.empty()?;
+    result(context, media, &expected)
+}
+
+fn result(
+    context: &Received,
+    media: &Admitted,
+    installed: &BTreeMap<String, String>,
+) -> Result<Value> {
     context.target.sync_all()?;
-    let result = value!({"schema":1,"operation":"initial-arch-install","request_sha256":json::fingerprint(&context.request)?,"installed":expected,"exit_code":0});
-    files::atomic(
-        &work.join("result.json"),
-        &json::canonical(&result)?,
-        0o600,
-        Some(0),
-        false,
-    )?;
     context.recheck()?;
     media.recheck()?;
-    Ok(result)
+    let mut body = value!({"schema":1,"operation":"initial-arch-install",
+        "request_sha256":json::fingerprint(&context.request)?,"installed":installed,"exit_code":0});
+    if let Some(image) = media.manifest.get("system_image") {
+        body["system_image"] = image.clone();
+    }
+    Ok(body)
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn publication_preserves_target_directories_and_extracted_hard_links() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("target");
+        let staging = root.join(EXTRACTION);
+        for entry in [
+            root.join("etc/pacman.d/gnupg"),
+            root.join("var/lib/enzimos-control"),
+            staging.join("etc/pacman.d"),
+            staging.join("var/lib/pacman"),
+        ] {
+            std::fs::create_dir_all(entry).unwrap();
+        }
+        std::fs::set_permissions(root.join("etc"), std::fs::Permissions::from_mode(0o750)).unwrap();
+        std::fs::write(staging.join("etc/pacman.d/mirrorlist"), b"mirror").unwrap();
+        std::fs::hard_link(
+            staging.join("etc/pacman.d/mirrorlist"),
+            staging.join("var/lib/pacman/fixture"),
+        )
+        .unwrap();
+        let before = std::fs::metadata(&root).unwrap();
+        let destination = File::open(&root).unwrap();
+        let source = File::open(&staging).unwrap();
+        let mount = mount_identity::id(destination.as_fd(), true).unwrap();
+        move_image_children(&source, &destination, Path::new(""), mount).unwrap();
+        std::fs::remove_dir(&staging).unwrap();
+        let after = std::fs::metadata(&root).unwrap();
+        assert_eq!((before.ino(), before.mode()), (after.ino(), after.mode()));
+        assert_eq!(
+            std::fs::metadata(root.join("etc")).unwrap().mode() & 0o777,
+            0o750
+        );
+        assert!(root.join("var/lib/enzimos-control").is_dir());
+        assert!(root.join("etc/pacman.d/gnupg").is_dir());
+        assert_eq!(
+            std::fs::metadata(root.join("etc/pacman.d/mirrorlist"))
+                .unwrap()
+                .ino(),
+            std::fs::metadata(root.join("var/lib/pacman/fixture"))
+                .unwrap()
+                .ino(),
+        );
+    }
 }

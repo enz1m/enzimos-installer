@@ -15,7 +15,7 @@ struct Image {
 }
 pub struct Images(Vec<Image>);
 impl Images {
-    pub(crate) fn open() -> Result<Self> {
+    pub(crate) fn open(shared_image: bool) -> Result<Self> {
         crate::setup::live()?;
         let mut images = Vec::new();
         for path in [
@@ -28,7 +28,10 @@ impl Images {
             "/usr/bin/chroot",
             "/usr/bin/blkid",
             "/usr/bin/nmcli",
-        ] {
+        ]
+        .into_iter()
+        .chain(shared_image.then_some("/usr/bin/unsquashfs"))
+        {
             let parent = files::directory(Path::new(path).parent().unwrap(), Some(0))?;
             let file =
                 files::open_relative(&parent, Path::new(Path::new(path).file_name().unwrap()))?;

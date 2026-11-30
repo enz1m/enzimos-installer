@@ -70,7 +70,8 @@ pub(crate) fn check(bytes: u64, media: &Admitted, answers: &Answers) -> Result<(
     )?;
     let nvidia = media.packages.iter().any(|package| {
         package.identity["name"].as_str().is_some_and(|name| {
-            crate::media_plan::NVIDIA.contains(&name) && media.selected.contains(&package.filename)
+            crate::media_plan::nvidia_packages(&media.manifest).contains(&name)
+                && media.selected.contains(&package.filename)
         })
     });
     let minimum = minimum(
@@ -113,9 +114,20 @@ pub fn graphical_minimum() -> Result<u64> {
     if !manifest.is_object() {
         return Err(Error("installation media manifest is missing".into()));
     }
+    let ids = if manifest.get("system_image").is_some() {
+        let bytes = files::read(
+            &crate::media_source::member_path("nvidia-devices.txt"),
+            64 * 1024,
+            Some(0),
+            false,
+        )?;
+        Some(crate::media_packages::nvidia_devices(&bytes)?)
+    } else {
+        None
+    };
     minimum(
         manifest.get("storage_payload"),
-        crate::media_packages::nvidia(crate::answers::Gpu::Auto)?,
+        crate::media_packages::nvidia(crate::answers::Gpu::Auto, ids.as_ref())?,
         manifest.get("surface_touch").is_some() && crate::surface_touch::present()?,
         true,
         true,

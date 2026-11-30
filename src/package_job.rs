@@ -130,10 +130,7 @@ pub fn request(body: &Value) -> Result<()> {
     let selected = body["selected"]
         .as_array()
         .ok_or_else(|| Error("package selection missing".into()))?;
-    require(
-        !selected.is_empty() && selected.len() <= 1024,
-        "package selection bound",
-    )?;
+    require(selected.len() <= 1024, "package selection bound")?;
     let rows = selected
         .iter()
         .map(|v| {
@@ -141,7 +138,7 @@ pub fn request(body: &Value) -> Result<()> {
                 .ok_or_else(|| Error("package filename type".into()))
         })
         .collect::<Result<Vec<_>>>()?;
-    let bytes = format!("{}\n", rows.join("\n"));
+    let bytes = rows.join("\n");
     require(
         crate::media_manifest::package_list(bytes.as_bytes())?.len() == selected.len(),
         "package selection ambiguity",

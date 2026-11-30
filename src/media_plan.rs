@@ -14,6 +14,24 @@ pub const NVIDIA: [&str; 4] = [
     "nvidia-open-lts",
     "nvidia-utils",
 ];
+const IMAGE_NVIDIA: [&str; 9] = [
+    "egl-gbm",
+    "egl-wayland",
+    "egl-wayland2",
+    "egl-x11",
+    "eglexternalplatform",
+    "linux-firmware-nvidia",
+    "nvidia-open",
+    "nvidia-open-lts",
+    "nvidia-utils",
+];
+pub(crate) fn nvidia_packages(manifest: &Value) -> &'static [&'static str] {
+    if manifest.get("system_image").is_some() {
+        &IMAGE_NVIDIA
+    } else {
+        &NVIDIA
+    }
+}
 const XWAYLAND_RUNTIME: [&str; 5] = [
     "xorg-xwayland",
     "xorg-xkbcomp",
@@ -151,6 +169,22 @@ pub fn manifest(body: &Value, members: &BTreeMap<String, String>, now_millis: u6
         fields.push_str(" storage_payload");
         crate::install_capacity::validate(payload)?;
     }
+    if let Some(image) = body.get("system_image") {
+        fields.push_str(" system_image");
+        json::fields(image, "sha256 packages_sha256")?;
+        require(
+            body.get("desktop_package").is_some()
+                && body.get("recovery_env").is_none()
+                && members.contains_key("nvidia-devices.txt")
+                && members
+                    .get("live.sfs")
+                    .is_some_and(|hash| image["sha256"] == *hash)
+                && members
+                    .get("system-packages.txt")
+                    .is_some_and(|hash| image["packages_sha256"] == *hash),
+            "shared system image or its package inventory differs from media declaration",
+        )?;
+    }
     json::fields(body, &fields)?;
     require(
         body["schema"] == 1
@@ -176,6 +210,17 @@ pub fn manifest(body: &Value, members: &BTreeMap<String, String>, now_millis: u6
             .as_str()
             .ok_or_else(|| Error("media digest missing".into()))?;
         require(sha256(hash), "media digest encoding")?;
+    }
+    if body.get("system_image").is_some() {
+        require(
+            !members.keys().any(|path| {
+                !path.contains('/')
+                    && path.ends_with(".pkg.tar.zst")
+                    && path != "ipts-dkms.pkg.tar.zst"
+            }),
+            "shared image contains a duplicate standalone native archive",
+        )?;
+        return Ok(());
     }
     require(
         members
@@ -238,6 +283,25 @@ pub fn pool(
     observed: &BTreeMap<String, Value>,
     manifest: &Value,
 ) -> Result<Vec<String>> {
+    pool_with_image(
+        base,
+        nvidia,
+        surface,
+        declared,
+        observed,
+        manifest,
+        &BTreeMap::new(),
+    )
+}
+pub(crate) fn pool_with_image(
+    base: &[String],
+    nvidia: &[String],
+    surface: &[String],
+    declared: &BTreeMap<String, String>,
+    observed: &BTreeMap<String, Value>,
+    manifest: &Value,
+    image: &BTreeMap<String, String>,
+) -> Result<Vec<String>> {
     let files = base
         .iter()
         .chain(nvidia.iter())
@@ -245,8 +309,9 @@ pub fn pool(
         .cloned()
         .collect::<BTreeSet<_>>();
     require(
-        !base.is_empty()
+        (!base.is_empty() || !image.is_empty())
             && files.len() == base.len() + nvidia.len() + surface.len()
+            && (image.is_empty() || nvidia.len() == IMAGE_NVIDIA.len())
             && files == observed.keys().cloned().collect()
             && files.len() == declared.len()
             && manifest["package_count"].as_u64() == Some(files.len() as u64),
@@ -262,6 +327,7 @@ pub fn pool(
             .ok_or_else(|| Error("package name missing".into()))?;
         require(
             seen.insert(name)
+                && !image.contains_key(name)
                 && declared
                     .get(name)
                     .is_some_and(|version| identity["version"] == *version),
@@ -275,7 +341,7 @@ pub fn pool(
             "offline filename differs from admitted archive identity",
         )?;
         require(
-            nvidia.contains(file) == NVIDIA.contains(&name),
+            nvidia.contains(file) == nvidia_packages(manifest).contains(&name),
             "NVIDIA conditional package classification differs",
         )?;
         if nvidia.contains(file) {
@@ -305,9 +371,12 @@ pub fn pool(
         )?;
         for kernel in ["linux", "linux-lts"] {
             require(
-                declared.get(kernel).is_some_and(|version| {
-                    declared.get(&format!("{kernel}-headers")) == Some(version)
-                }),
+                image
+                    .get(kernel)
+                    .or_else(|| declared.get(kernel))
+                    .is_some_and(|version| {
+                        declared.get(&format!("{kernel}-headers")) == Some(version)
+                    }),
                 "IPTS kernel and header versions must match",
             )?;
         }
@@ -316,7 +385,9 @@ pub fn pool(
     }
     if manifest.get("desktop_xwayland").is_some() {
         require(
-            XWAYLAND_RUNTIME.iter().all(|name| seen.contains(name)),
+            XWAYLAND_RUNTIME
+                .iter()
+                .all(|name| seen.contains(name) || image.contains_key(*name)),
             "Xwayland runtime package cohort incomplete",
         )?;
     }
@@ -324,7 +395,7 @@ pub fn pool(
 }
 pub fn select(base: &[String], nvidia: &[String], requested: bool) -> Result<Vec<String>> {
     require(
-        !requested || nvidia.len() == NVIDIA.len(),
+        !requested || matches!(nvidia.len(), n if n == NVIDIA.len() || n == IMAGE_NVIDIA.len()),
         "requested NVIDIA driver requires the complete offline cohort",
     )?;
     let mut selected = base.to_vec();

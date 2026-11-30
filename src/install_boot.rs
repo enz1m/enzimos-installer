@@ -75,6 +75,17 @@ pub fn install(context: &Received, media: &Admitted, configured: Value) -> Resul
             },
         )?;
     }
+    // The presets read their kernels from the ESP. The shared image skipped
+    // the package hook that would otherwise have populated those files.
+    for (flavor, kernel) in &kernels {
+        kernel.pkgbase.recheck(&context.target)?;
+        artifacts::copy(
+            &context.target,
+            &kernel.kernel,
+            &format!("boot/vmlinuz-{flavor}"),
+            true,
+        )?;
+    }
     crate::install_config_tools::run_timeout(
         context,
         media,
@@ -85,12 +96,10 @@ pub fn install(context: &Received, media: &Admitted, configured: Value) -> Resul
     )?;
     let mut kernel_names = vec![theme];
     for (flavor, kernel) in &kernels {
-        kernel.pkgbase.recheck(&context.target)?;
-        artifacts::copy(
-            &context.target,
-            &kernel.kernel,
-            &format!("boot/vmlinuz-{flavor}"),
-            true,
+        require(
+            artifacts::measure(&context.target, &format!("boot/vmlinuz-{flavor}"))?["sha256"]
+                == kernel.kernel.receipt()["sha256"],
+            "initramfs generation changed the staged kernel",
         )?;
         let name = format!("boot/initramfs-{flavor}.img");
         artifacts::measure(&context.target, &name)?;

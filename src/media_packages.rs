@@ -27,9 +27,15 @@ pub struct Admitted {
     pub native: Vec<NativePackage>,
     pub images: crate::package_preflight::Images,
     pub selected: Vec<String>,
+    pub(crate) system_image: Option<SystemImage>,
     pub receipt: Value,
     work: PathBuf,
     recent: crate::recheck_cache::Recent,
+}
+pub(crate) struct SystemImage {
+    pub source: File,
+    pub inventory: BTreeMap<String, String>,
+    identity: files::FileIdentity,
 }
 pub struct NativePackage {
     pub declaration: crate::native_media::Declared,
@@ -42,8 +48,24 @@ impl NativePackage {
         self.declaration.file == crate::native_media::AI_MODELS_FILE
     }
 }
-pub(crate) fn nvidia(gpu: Gpu) -> Result<bool> {
-    if gpu != Gpu::Auto {
+pub(crate) fn nvidia_devices(bytes: &[u8]) -> Result<BTreeSet<String>> {
+    let text =
+        std::str::from_utf8(bytes).map_err(|_| Error("NVIDIA device table encoding".into()))?;
+    let ids = text.lines().map(str::to_owned).collect::<BTreeSet<_>>();
+    require(
+        !ids.is_empty()
+            && ids.iter().all(|id| {
+                id.len() == 4
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            }),
+        "NVIDIA device table shape",
+    )?;
+    Ok(ids)
+}
+pub(crate) fn nvidia(gpu: Gpu, ids: Option<&BTreeSet<String>>) -> Result<bool> {
+    if gpu == Gpu::None || (gpu == Gpu::Nvidia && ids.is_none()) {
         return Ok(gpu == Gpu::Nvidia);
     }
     let bus = files::directory(Path::new("/sys/bus/pci/devices"), Some(0))?;
@@ -65,9 +87,25 @@ pub(crate) fn nvidia(gpu: Gpu) -> Result<bool> {
         let vendor = files::read_kernel(&path.join("vendor"), 128)?;
         let class = files::read_kernel(&path.join("class"), 128)?;
         if vendor == b"0x10de\n" && (class.starts_with(b"0x0300") || class.starts_with(b"0x0302")) {
+            if let Some(ids) = ids {
+                let device = files::read_kernel(&path.join("device"), 128)?;
+                let device = std::str::from_utf8(&device)
+                    .map_err(|_| Error("PCI device identity encoding".into()))?;
+                if !device
+                    .trim_end()
+                    .strip_prefix("0x")
+                    .is_some_and(|id| ids.contains(id))
+                {
+                    continue;
+                }
+            }
             return Ok(true);
         }
     }
+    require(
+        gpu != Gpu::Nvidia,
+        "the offline NVIDIA driver does not support this GPU",
+    )?;
     Ok(false)
 }
 impl Admitted {
@@ -77,27 +115,29 @@ impl Admitted {
     /// `check: false` skips the full-medium digest and signature passes; pacman still
     /// verifies every package signature when it installs it.
     pub fn open_checked(gpu: Gpu, check: bool) -> Result<Self> {
-        Self::admit(check, |base, conditional| {
-            media_plan::select(base, conditional, nvidia(gpu)?)
+        Self::admit(check, |base, conditional, ids| {
+            media_plan::select(base, conditional, nvidia(gpu, ids)?)
         })
     }
     /// The package job's own admission: the caller already checked the medium (or the
     /// user chose not to), so the full digest and signature passes are not repeated.
     pub(crate) fn from_selection(selected: &[String]) -> Result<Self> {
-        Self::admit(false, |base, conditional| {
+        Self::admit(false, |base, conditional, ids| {
             require(
                 selected == base
-                    || media_plan::select(base, conditional, true).is_ok_and(|all| selected == all),
+                    || (ids.is_none() || nvidia(Gpu::Auto, ids)?)
+                        && media_plan::select(base, conditional, true)
+                            .is_ok_and(|all| selected == all),
                 "worker selection differs from the reviewed hardware cohort",
             )?;
             Ok(selected.to_vec())
         })
     }
     #[allow(unsafe_code, reason = "Linux syscall ABI (getrlimit).")]
-    fn admit<F: FnOnce(&[String], &[String]) -> Result<Vec<String>>>(
-        check: bool,
-        selection: F,
-    ) -> Result<Self> {
+    fn admit<F>(check: bool, selection: F) -> Result<Self>
+    where
+        F: FnOnce(&[String], &[String], Option<&BTreeSet<String>>) -> Result<Vec<String>>,
+    {
         crate::setup::live()?;
         let media = Media::open()?;
         let bytes = if check {
@@ -115,12 +155,53 @@ impl Admitted {
         media_plan::manifest(&manifest, &media.members, now)?;
         // Missing native worker bytes or an undeclared local package must fail
         // before the caller can publish any erase intent.
-        let images = crate::package_preflight::Images::open()?;
+        let images =
+            crate::package_preflight::Images::open(manifest.get("system_image").is_some())?;
         let install_surface_touch =
             manifest.get("surface_touch").is_some() && crate::surface_touch::present()?;
+        let system_image = if manifest.get("system_image").is_some() {
+            let inventory =
+                media_plan::declarations(&media.read("system-packages.txt", 1024 * 1024)?)?;
+            require(
+                [
+                    "linux",
+                    "linux-lts",
+                    "pacman",
+                    "enzimos-native-policy",
+                    "enzimos-desktop-runtime",
+                    "fcitx5",
+                    "noto-fonts-cjk",
+                    "enzimos-recovery-env",
+                ]
+                .iter()
+                .all(|name| inventory.contains_key(*name))
+                    && !media_plan::nvidia_packages(&manifest)
+                        .iter()
+                        .any(|name| inventory.contains_key(*name))
+                    && !crate::surface_touch::REQUIRED_ARCH
+                        .iter()
+                        .any(|name| inventory.contains_key(*name))
+                    && !inventory.contains_key("lib32-nvidia-utils")
+                    && !inventory.contains_key("fcitx5-chinese-addons"),
+                "shared image package inventory lacks the required base or contains excluded packages",
+            )?;
+            let source = media.member("live.sfs", 4 * 1024 * 1024 * 1024)?;
+            Some(SystemImage {
+                identity: files::identity(&source.metadata()?),
+                source,
+                inventory,
+            })
+        } else {
+            None
+        };
         let mut native = Vec::new();
         let mut native_names = BTreeSet::new();
-        for declaration in crate::native_media::plan(&manifest, &media.members)? {
+        let native_plan = if system_image.is_some() {
+            crate::native_media::image_extras(&manifest, &media.members)?
+        } else {
+            crate::native_media::plan(&manifest, &media.members)?
+        };
+        for declaration in native_plan {
             if declaration.name == crate::surface_touch::MODULE_PACKAGE && !install_surface_touch {
                 continue;
             }
@@ -168,7 +249,7 @@ impl Admitted {
             filenames.len() == base.len() + conditional.len() + surface.len()
                 && filenames.len() <= 1024
                 && filenames.len() == declared.len()
-                && !base.is_empty(),
+                && (!base.is_empty() || system_image.is_some()),
             "offline package list overlap, bound or empty base",
         )?;
         let expected = filenames
@@ -255,25 +336,44 @@ impl Admitted {
                 signature,
             });
         }
-        media_plan::pool(
+        let no_image_packages = BTreeMap::new();
+        let image_packages = system_image
+            .as_ref()
+            .map_or(&no_image_packages, |image| &image.inventory);
+        crate::native_media::disjoint(
+            &native
+                .iter()
+                .map(|package| &package.declaration)
+                .collect::<Vec<_>>(),
+            image_packages,
+        )?;
+        media_plan::pool_with_image(
             &base,
             &conditional,
             &surface,
             &declared,
             &observed,
             &manifest,
+            image_packages,
         )?;
         let mut base = base;
         if install_surface_touch {
             base.extend(surface);
         }
-        let selected = selection(&base, &conditional)?;
+        let ids = if system_image.is_some() {
+            Some(nvidia_devices(
+                &media.read("nvidia-devices.txt", 64 * 1024)?,
+            )?)
+        } else {
+            None
+        };
+        let selected = selection(&base, &conditional, ids.as_ref())?;
         crate::desktop_overlay::preflight(&media, &manifest)?;
         crate::flatpak_media::preflight(&media, &manifest)?;
         media.recheck()?;
         authority.recheck()?;
         let receipt = value!({"schema":1,"role":"offline-installation-media-preflight","media_manifest_sha256":media.manifest_sha256,
-            "media_bytes":bytes,"package_count":packages.len(),"selected":selected,
+            "system_image":manifest.get("system_image"),"media_bytes":bytes,"package_count":packages.len(),"selected":selected,
             "authority":authority.summary,"authority_sha256":authority.hashes(),
             "packages":packages.iter().map(|p| value!({"file":p.filename,"identity":p.identity,"signer":p.signer})).collect::<Vec<_>>(),
             "native_packages":native.iter().map(|p| value!({"file":p.declaration.file,"identity":p.identity,"sha256":p.declaration.sha256})).collect::<Vec<_>>(),
@@ -295,6 +395,7 @@ impl Admitted {
             native,
             images,
             selected,
+            system_image,
             receipt,
             work,
         };
@@ -360,6 +461,16 @@ impl Admitted {
         self.media.recheck()?;
         self.authority.recheck()?;
         self.images.recheck()?;
+        if let Some(image) = &self.system_image {
+            let named = self.media.opened("live.sfs")?;
+            require(
+                files::identity(&image.source.metadata()?) == image.identity
+                    && files::identity(&named.metadata()?) == image.identity
+                    && mount_identity::id(image.source.as_fd(), true)?
+                        == mount_identity::id(named.as_fd(), true)?,
+                "retained shared system image identity changed",
+            )?;
+        }
         for package in &self.native {
             let named = self.media.opened(&package.declaration.file)?;
             require(

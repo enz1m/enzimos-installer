@@ -111,6 +111,28 @@ fn release(row: &Value, base: &str) -> Result<String> {
         .ok_or_else(|| Error("native payload release bound".into()))?;
     Ok(format!("{base}-{number}"))
 }
+pub(crate) fn image_extras(
+    manifest: &Value,
+    members: &BTreeMap<String, String>,
+) -> Result<Vec<Declared>> {
+    let mut rows = Vec::new();
+    if let Some(row) = manifest.get("surface_touch") {
+        json::fields(row, "version sha256 arch_packages")?;
+        let version = row["version"]
+            .as_str()
+            .ok_or_else(|| Error("IPTS DKMS package version missing".into()))?;
+        add(
+            &mut rows,
+            row,
+            members,
+            "ipts-dkms.pkg.tar.zst".into(),
+            crate::surface_touch::MODULE_PACKAGE.into(),
+            Some(version.into()),
+            2 * 1024 * 1024,
+        )?;
+    }
+    Ok(rows)
+}
 pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<Declared>> {
     require(
         manifest["development_artifact"] == true && manifest["release_authorized"] == false,
@@ -181,21 +203,7 @@ pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<
             512 * 1024 * 1024,
         )?;
     }
-    if let Some(row) = manifest.get("surface_touch") {
-        json::fields(row, "version sha256 arch_packages")?;
-        let version = row["version"]
-            .as_str()
-            .ok_or_else(|| Error("IPTS DKMS package version missing".into()))?;
-        add(
-            &mut rows,
-            row,
-            members,
-            "ipts-dkms.pkg.tar.zst".into(),
-            crate::surface_touch::MODULE_PACKAGE.into(),
-            Some(version.into()),
-            2 * 1024 * 1024,
-        )?;
-    }
+    rows.extend(image_extras(manifest, members)?);
     let apps = manifest["native_apps"]
         .as_object()
         .ok_or_else(|| Error("native application declarations shape".into()))?;

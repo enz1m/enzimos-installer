@@ -57,6 +57,10 @@ mount -t tmpfs -o mode=0755,size=75% enzimos-live-rw "$base/rw"
 mkdir -p "$base/rw/upper" "$base/rw/work"
 mount -t overlay -o "lowerdir=$base/lower,upperdir=$base/rw/upper,workdir=$base/rw/work" enzimos-live /sysroot
 
+if [[ -f /usr/lib/enzimos-live/overlay.tar ]]; then
+    bsdtar -xpf /usr/lib/enzimos-live/overlay.tar -C /sysroot --numeric-owner
+fi
+
 # Maintenance inherited from the installed package set has no role in a RAM
 # live root. In particular Snapper's ten-minute cleanup timer creates a private
 # mount namespace containing an in-progress target. Keep those units masked
@@ -72,6 +76,10 @@ for unit in \
     e2scrub_all.service e2scrub_all.timer \
     btrfs-scrub@.service btrfs-scrub@.timer \
     archlinux-keyring-wkd-sync.service archlinux-keyring-wkd-sync.timer \
-    fwupd-refresh.service fwupd-refresh.timer; do
+    fwupd-refresh.service fwupd-refresh.timer \
+    enzimos-archive-enroll.service \
+    enzimos-history-measure.service enzimos-history-measure.timer \
+    enzimos-recovery-env-publish.service \
+    enzimos-update-refresh.service enzimos-update-refresh.timer; do
     ln -sfn /dev/null "/sysroot/etc/systemd/system/$unit"
 done

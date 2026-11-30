@@ -302,6 +302,23 @@ impl Store {
                 owner,
             )?;
         }
+        if let Some(image) = media.manifest.get("system_image") {
+            let receipt = value!({
+                "schema": 1,
+                "media_manifest_sha256": media.media.manifest_sha256,
+                "system_image": image,
+                "installed": expected,
+            });
+            files::atomic_relative(
+                self.directory(),
+                Path::new("system-image.json"),
+                &json::canonical(&receipt)?,
+                0o600,
+                Some(0),
+                false,
+                MAX,
+            )?;
+        }
         self.require_current()?;
         let mut next = self.journal.clone();
         next["phase"] = value!("complete");

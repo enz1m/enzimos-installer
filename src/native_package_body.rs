@@ -14,7 +14,11 @@ use std::{
 };
 pub fn expected(media: &Admitted, operation: &str) -> Result<BTreeMap<String, String>> {
     job::operation(operation)?;
-    let mut expected = BTreeMap::new();
+    let mut expected = media
+        .system_image
+        .as_ref()
+        .map(|image| image.inventory.clone())
+        .unwrap_or_default();
     for package in media
         .packages
         .iter()
@@ -137,54 +141,56 @@ pub fn install(context: &Received, media: &Admitted, arch: Value) -> Result<Valu
         .iter()
         .map(|p| p.file.clone())
         .collect::<Vec<_>>();
-    let args = arguments(&prepared.directory, &names)?;
-    let hooks = work.join("offline-hooks");
-    let hooks_dir = files::create_directory(&hooks, 0o700, 0)?;
-    // Firewalld reads the installed policy at boot; the offline chroot has no daemon to reload.
-    symlink("/dev/null", hooks.join("90-enzimos-remote-firewall.hook"))?;
-    let output = process::run_pinned(
-        "/usr/bin/pacman",
-        media.images.get("/usr/bin/pacman")?,
-        &args.iter().map(String::as_str).collect::<Vec<_>>(),
-        &[],
-        Duration::from_secs(job::RUNTIME_SECONDS - 60),
-        32 * 1024 * 1024,
-        &[
-            context.target.as_fd(),
-            config.as_fd(),
-            verification.as_fd(),
-            hooks_dir.as_fd(),
-        ],
-    )?;
-    for (name, bytes) in [
-        ("native-stdout.log", &output.stdout),
-        ("native-stderr.log", &output.stderr),
-    ] {
-        files::atomic_bounded(
-            &work.join(name),
-            bytes,
-            0o600,
-            Some(0),
-            false,
+    if !names.is_empty() {
+        let args = arguments(&prepared.directory, &names)?;
+        let hooks = work.join("offline-hooks");
+        let hooks_dir = files::create_directory(&hooks, 0o700, 0)?;
+        // Firewalld reads the installed policy at boot; the offline chroot has no daemon to reload.
+        symlink("/dev/null", hooks.join("90-enzimos-remote-firewall.hook"))?;
+        let output = process::run_pinned(
+            "/usr/bin/pacman",
+            media.images.get("/usr/bin/pacman")?,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            &[],
+            Duration::from_secs(job::RUNTIME_SECONDS - 60),
             32 * 1024 * 1024,
+            &[
+                context.target.as_fd(),
+                config.as_fd(),
+                verification.as_fd(),
+                hooks_dir.as_fd(),
+            ],
         )?;
-    }
-    context.recheck()?;
-    media.recheck()?;
-    prepared.recheck(context, media)?;
-    let clean =
-        package_body::output_clean(&output.stdout) && package_body::output_clean(&output.stderr);
-    if !output.status.success() || !clean {
-        return Err(Error(format!(
-            "native offline package transaction failed (pacman {}, fatal output: {}); unfinished attempt retained",
-            output.status, !clean
-        )));
-    }
-    for (name, bytes) in &materials {
-        require(
-            files::read(&keys.join(name), 8 * 1024 * 1024, Some(0), true)? == *bytes,
-            "native package transaction changed verification authority",
-        )?;
+        for (name, bytes) in [
+            ("native-stdout.log", &output.stdout),
+            ("native-stderr.log", &output.stderr),
+        ] {
+            files::atomic_bounded(
+                &work.join(name),
+                bytes,
+                0o600,
+                Some(0),
+                false,
+                32 * 1024 * 1024,
+            )?;
+        }
+        context.recheck()?;
+        media.recheck()?;
+        prepared.recheck(context, media)?;
+        let clean = package_body::output_clean(&output.stdout)
+            && package_body::output_clean(&output.stderr);
+        if !output.status.success() || !clean {
+            return Err(Error(format!(
+                "native offline package transaction failed (pacman {}, fatal output: {}); unfinished attempt retained",
+                output.status, !clean
+            )));
+        }
+        for (name, bytes) in &materials {
+            require(
+                files::read(&keys.join(name), 8 * 1024 * 1024, Some(0), true)? == *bytes,
+                "native package transaction changed verification authority",
+            )?;
+        }
     }
     authority.empty()?;
     let installed = expected(media, job::OFFLINE)?;
