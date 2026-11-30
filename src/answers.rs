@@ -181,10 +181,6 @@ impl Answers {
             !secure_boot || encrypted,
             "Secure Boot requires disk encryption",
         )?;
-        require(
-            !secure_boot || partition == Partition::Erase,
-            "Secure Boot alongside installation requires Windows and BitLocker qualification",
-        )?;
         let secret = take(&mut values, "ENZIMOS_PASSPHRASE", Some(""))?;
         let recovery = take(&mut values, "ENZIMOS_RECOVERY_KEY", Some(""))?;
         require(
