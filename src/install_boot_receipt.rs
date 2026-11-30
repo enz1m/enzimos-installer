@@ -35,7 +35,7 @@ fn public_destination(name: &str) -> bool {
             | "boot/EFI/enzimos/shimx64.efi"
             | "boot/EFI/enzimos/mmx64.efi"
             | "boot/EFI/enzimos/grubx64.efi"
-            | "boot/EFI/enzimos/owner.cer"
+            | crate::install_boot_secure::CERTIFICATE
             | "boot/EFI/enzimos/select-entry.efi"
             | "boot/EFI/enzimos/background.png"
             | "boot/EFI/enzimos/refind.conf"

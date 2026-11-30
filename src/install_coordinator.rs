@@ -170,6 +170,24 @@ fn run_with_lock(
             if finish {
                 // Unattended runs end in power-off; report success first, on
                 // the console and the serial port, as the graphical path does.
+                if source.boot_security.uses_shim()
+                    && let Some(owner) = source.boot_security.material()
+                {
+                    println!(
+                        "Remove the installation medium before starting the installed system."
+                    );
+                    println!(
+                        "In MokManager, choose Enroll key from disk, select the installed drive,"
+                    );
+                    println!("then choose ENROLL_THIS_KEY.cer in its top folder.");
+                    println!(
+                        "Confirm only if the fingerprint matches {}.",
+                        owner.mok_fingerprint()
+                    );
+                    println!(
+                        "Unlock with your disk passphrase and sign in to finish TPM setup in Welcome."
+                    );
+                }
                 let line = crate::install_ui::pass_line(source)?;
                 println!("{line}");
                 if let Ok(mut serial) = std::fs::OpenOptions::new().write(true).open("/dev/ttyS0") {

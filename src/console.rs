@@ -96,6 +96,21 @@ fn secret(file: &mut File, prompt: &str) -> Result<Zeroizing<String>> {
         writeln!(file, "Empty or not matching, try again.")?;
     }
 }
+fn recovery_key() -> Result<Zeroizing<String>> {
+    let mut random = Zeroizing::new([0u8; 32]);
+    File::open("/dev/urandom")?.read_exact(&mut *random)?;
+    let modhex = b"cbdefghijklnrtuv";
+    let mut key = Zeroizing::new(String::with_capacity(71));
+    for (index, byte) in random.iter().copied().enumerate() {
+        if index > 0 && index % 4 == 0 {
+            key.push('-');
+        }
+        key.push(char::from(modhex[usize::from(byte >> 4)]));
+        key.push(char::from(modhex[usize::from(byte & 15)]));
+    }
+    Ok(key)
+}
+
 fn encode(values: &answers::Values) -> Result<Zeroizing<Vec<u8>>> {
     let mut body = Zeroizing::new(Vec::new());
     for (key, value) in values {
@@ -187,6 +202,37 @@ pub fn install(serial: bool) -> Result<Value> {
             "ENZIMOS_PASSPHRASE".into(),
             secret(&mut tty, "Disk encryption passphrase")?,
         );
+    }
+    let use_shim = if enzimos_policy::secure_boot::enforcing_shim()? {
+        let choice = ask(
+            &mut tty,
+            "Enroll a new Secure Boot machine key (yes/no)",
+            "yes",
+            false,
+        )?;
+        require(
+            matches!(choice.as_str(), "yes" | "no"),
+            "Secure Boot choice must be yes or no",
+        )?;
+        choice.as_str() == "yes"
+    } else {
+        false
+    };
+    if use_shim {
+        require(
+            encrypt.as_str() == "yes",
+            "Secure Boot requires disk encryption",
+        )?;
+        let key = recovery_key()?;
+        writeln!(
+            tty,
+            "Save this disk recovery key outside the computer: {}",
+            key.as_str()
+        )?;
+        let saved = ask(&mut tty, "Type yes after saving the key", "", false)?;
+        require(saved.as_str() == "yes", "disk recovery key not confirmed")?;
+        values.insert("ENZIMOS_SECURE_BOOT".into(), Zeroizing::new("yes".into()));
+        values.insert("ENZIMOS_RECOVERY_KEY".into(), key);
     }
     values.insert("ENZIMOS_ENCRYPT".into(), encrypt);
     values.insert(

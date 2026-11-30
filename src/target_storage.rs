@@ -499,7 +499,46 @@ impl Target<'_> {
                 .unwrap(),
         )?;
         self.mounts.push(esp);
-        self.checkpoint("storage-mounted")
+        self.checkpoint("storage-mounted")?;
+        if self.source.boot_security.uses_shim() {
+            self.publish_first_esp_file()?;
+        }
+        self.recheck()
+    }
+    fn publish_first_esp_file(&self) -> Result<()> {
+        use std::{
+            io::Write,
+            os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
+        };
+
+        let esp = self.mounts.last().unwrap().directory()?;
+        let material = self
+            .source
+            .boot_security
+            .material()
+            .ok_or_else(|| Error("original machine certificate missing".into()))?;
+        let name = Path::new(crate::install_boot_secure::CERTIFICATE)
+            .file_name()
+            .unwrap();
+        let path = PathBuf::from(format!("/proc/self/fd/{}", esp.as_raw_fd())).join(name);
+        // A temporary sibling would leave reusable FAT slots ahead of the certificate.
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(files::public_file_mode(esp)?)
+            .open(path)?;
+        file.write_all(&material.der)?;
+        file.sync_all()?;
+        esp.sync_all()?;
+        require(
+            files::read_file(
+                &files::open_relative(esp, Path::new(name))?,
+                16384,
+                Some(0),
+                true,
+            )? == material.der,
+            "first ESP file differs from original machine certificate",
+        )
     }
     fn close(&mut self) -> Result<()> {
         require(

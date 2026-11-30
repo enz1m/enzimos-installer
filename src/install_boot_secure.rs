@@ -24,7 +24,7 @@ pub(crate) const SHIM_FILES: [(&str, &str, &str); 2] = [
         "3480a42892865d356a15759cb2271bfeb009d5687c153896d3983c354cd2d949",
     ),
 ];
-pub(crate) const CERTIFICATE: &str = "boot/EFI/enzimos/owner.cer";
+pub(crate) const CERTIFICATE: &str = "boot/ENROLL_THIS_KEY.cer";
 
 pub(crate) fn shim_member(media: &Admitted, source: &str, digest: &str) -> Result<Vec<u8>> {
     require(
@@ -92,7 +92,11 @@ pub(crate) fn prepare(context: &Received, media: &Admitted, options: &str) -> Re
             Some(0),
             true,
         )?;
-        artifacts::text(&context.target, CERTIFICATE, &certificate, false)?;
+        require(
+            artifacts::measure(&context.target, CERTIFICATE)?["sha256"]
+                == json::sha256(&certificate),
+            "ESP enrollment certificate differs from installed owner credentials",
+        )?;
         names.push(CERTIFICATE.into());
         let boot = crate::install_boot_sources::Source::open(
             &context.target,
