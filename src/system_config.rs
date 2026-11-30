@@ -359,7 +359,7 @@ pub fn recovery_service(release: &str, cmdline: &str, test: bool) -> Result<Stri
     }
     options.push_str(&format!("systemd.log_color=no panic=10 lsm={LSM}"));
     Ok(format!(
-        "[Unit]\nDescription=enzimOS: build the independent recovery image (first boot)\nConditionPathExists=/var/lib/enzimos-control/recovery-image-pending\nConditionPathExists=!/var/lib/enzimos-control/recovery-image-attempted\nAfter=local-fs.target\n[Service]\nType=oneshot\nExecStart=/usr/lib/enzimos-native/enzimos-policy recovery-image first-boot --kernel {release} --options \"{options}\"\nTimeoutStartSec=30min\n[Install]\nWantedBy=multi-user.target\n"
+        "[Unit]\nDescription=enzimOS: build the independent recovery image (first boot)\nConditionPathExists=/var/lib/enzimos-control/recovery-image-pending\nConditionPathExists=!/var/lib/enzimos-control/recovery-image-attempted\nAfter=local-fs.target enzimos-recovery-session-state.service\n[Service]\nType=oneshot\nExecStart=/usr/lib/enzimos-native/enzimos-policy recovery-image first-boot --kernel {release} --options \"{options}\"\nTimeoutStartSec=30min\n[Install]\nWantedBy=multi-user.target\n"
     ))
 }
 pub fn swap_size(requested: Option<u32>, memory_kib: u64) -> Result<u32> {

@@ -137,6 +137,7 @@ fn config_edits_refuse_duplicate_authority_and_native_firstboot_options_are_lite
     assert!(config::recovery_service("6.18.%n", "", false).is_err());
     assert!(config::recovery_service("6.18.1", "console=ttyS0\"", true).is_err());
     let service = config::recovery_service("6.18.1", "console=ttyS0,115200n8", true).unwrap();
+    assert!(service.contains("After=local-fs.target enzimos-recovery-session-state.service\n"));
     assert!(service.contains("ExecStart=/usr/lib/enzimos-native/enzimos-policy recovery-image first-boot --kernel 6.18.1 --options \"console=ttyS0,115200n8 systemd.log_color=no"));
     assert!(!service.contains("python"));
     assert_eq!(config::swap_size(None, 512 * 1024).unwrap(), 1024);
