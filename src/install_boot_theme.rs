@@ -138,9 +138,68 @@ pub(crate) fn verify(root: &std::fs::File) -> Result<()> {
         "installed Plymouth daemon does not select exact native boot theme",
     )
 }
+/// Refuse to publish an image that would fall back to the distribution theme.
+pub(crate) fn verify_initramfs(
+    context: &Received,
+    media: &crate::media_packages::Admitted,
+    name: &str,
+) -> Result<()> {
+    let output = crate::install_config_tools::tool_output(
+        context,
+        media,
+        "/usr/bin/lsinitcpio",
+        &["--cpio", "--list", &format!("/{name}")],
+        &[],
+        std::time::Duration::from_secs(120),
+        &[],
+    )?;
+    verify_initramfs_listing(&output)
+}
+
+fn verify_initramfs_listing(output: &[u8]) -> Result<()> {
+    let listing = std::str::from_utf8(output)
+        .map_err(|_| enzimos_platform::Error("Plymouth initramfs listing encoding".into()))?;
+    require(
+        [
+            NAME,
+            "usr/lib/plymouth/script.so",
+            "usr/share/plymouth/themes/enzimos/enzimos.plymouth",
+            "usr/share/plymouth/themes/enzimos/enzimos.script",
+            "usr/share/plymouth/themes/enzimos/progress-center.png",
+            "usr/share/plymouth/themes/enzimos/password-box.png",
+        ]
+        .into_iter()
+        .all(|path| {
+            listing
+                .lines()
+                .any(|line| line.trim_start_matches("./") == path)
+        }),
+        "installed initramfs is missing the enzimOS Plymouth theme",
+    )
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn checks_the_generated_initramfs_for_the_script_and_theme_assets() {
+        let enzim = b"etc/plymouth/plymouthd.conf
+usr/lib/plymouth/script.so
+usr/share/plymouth/themes/enzimos/enzimos.plymouth
+usr/share/plymouth/themes/enzimos/enzimos.script
+usr/share/plymouth/themes/enzimos/progress-center.png
+usr/share/plymouth/themes/enzimos/password-box.png
+";
+        assert!(verify_initramfs_listing(enzim).is_ok());
+        assert!(
+            verify_initramfs_listing(
+                b"etc/plymouth/plymouthd.conf
+usr/share/plymouth/themes/bgrt/bgrt.plymouth
+"
+            )
+            .is_err()
+        );
+    }
+
     #[test]
     fn theme_selection_preserves_other_settings_and_refuses_ambiguous_daemon_configuration() {
         let current = "[Daemon]\nTheme=enzimos\nShowDelay=0\n";

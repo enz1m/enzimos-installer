@@ -40,6 +40,18 @@ pub(crate) fn run_descriptors(
     timeout: Duration,
     extra: &[std::os::fd::BorrowedFd<'_>],
 ) -> Result<()> {
+    tool_output(context, media, program, args, input, timeout, extra).map(drop)
+}
+
+pub(crate) fn tool_output(
+    context: &Received,
+    media: &Admitted,
+    program: &str,
+    args: &[&str],
+    input: &[u8],
+    timeout: Duration,
+    extra: &[std::os::fd::BorrowedFd<'_>],
+) -> Result<Vec<u8>> {
     require(
         !timeout.is_zero() && timeout <= Duration::from_secs(900) && extra.len() <= 1,
         "installed configuration tool timeout or descriptor bound",
@@ -56,6 +68,7 @@ pub(crate) fn run_descriptors(
                 | "/usr/bin/btrfs"
                 | "/usr/bin/groupadd"
                 | "/usr/bin/mkinitcpio"
+                | "/usr/bin/lsinitcpio"
                 | "/usr/bin/bootctl"
                 | "/usr/bin/limine"
                 | "/usr/bin/efibootmgr"
@@ -87,7 +100,8 @@ pub(crate) fn run_descriptors(
     require(
         result.status.success(),
         "fixed installed-system configuration tool failed; attempt cannot be replayed",
-    )
+    )?;
+    Ok(result.stdout)
 }
 fn text(context: &Received, name: &str) -> Result<String> {
     let file = files::open_relative(&context.target, Path::new(name))?;

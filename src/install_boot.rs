@@ -103,6 +103,9 @@ pub fn install(context: &Received, media: &Admitted, configured: Value) -> Resul
         )?;
         let name = format!("boot/initramfs-{flavor}.img");
         artifacts::measure(&context.target, &name)?;
+        if source.answers.desktop {
+            crate::install_boot_theme::verify_initramfs(context, media, &name)?;
+        }
         kernel_names.extend([format!("boot/vmlinuz-{flavor}"), name]);
     }
     receipt::advance(context, &mut body, "initramfs", &kernel_names)?;
