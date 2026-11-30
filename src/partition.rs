@@ -92,17 +92,19 @@ fn visit(node: &Value, depth: usize) -> Result<()> {
     Ok(())
 }
 fn protective_mbr(sector: &[u8; 512], disk_sectors: u64) -> Result<()> {
+    let disk_length = ((disk_sectors - 1).min(u64::from(u32::MAX)) as u32).to_le_bytes();
     let mut protective_entries = 0;
     for row in sector[446..510].chunks_exact(16) {
         if row == [0; 16] {
             continue;
         }
+        // Windows Setup can write an all-ones length on disks smaller than 2 TiB.
+        let covers_disk = row[12..16] == disk_length || row[12..16] == u32::MAX.to_le_bytes();
         require(
             row[0] == 0
                 && row[4] == 0xee
                 && row[8..12] == 1u32.to_le_bytes()
-                && row[12..16]
-                    == ((disk_sectors - 1).min(u64::from(u32::MAX)) as u32).to_le_bytes(),
+                && covers_disk,
             "Alongside installation requires a standard protective MBR. Hybrid or nonstandard disks are left unchanged.",
         )?;
         protective_entries += 1;
@@ -253,6 +255,8 @@ mod tests {
         mbr[510..].copy_from_slice(&[0x55, 0xaa]);
         assert!(protective_mbr(&mbr, 65536).is_ok());
         assert!(protective_mbr(&mbr, 65537).is_err());
+        mbr[458..462].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(protective_mbr(&mbr, 65536).is_ok());
         mbr[466] = 0x07;
         assert!(protective_mbr(&mbr, 65536).is_err());
     }
