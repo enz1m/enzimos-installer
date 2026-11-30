@@ -325,7 +325,12 @@ pub fn render(
         "etc/resolv.conf".into(),
         "/run/systemd/resolve/stub-resolv.conf".into(),
     );
-    let console = consoles(cmdline, answers.test_check)?.join(" ");
+    let mut console_options = consoles(cmdline, answers.test_check)?;
+    if answers.secure_boot && console_options.is_empty() {
+        // Keep systemd-stub from appending console options outside the signed command line.
+        console_options.push("console=tty0".into());
+    }
+    let console = console_options.join(" ");
     let quiet = "zswap.enabled=0 quiet splash plymouth.ignore-serial-consoles loglevel=0 rd.systemd.show_status=false systemd.show_status=false rd.udev.log_level=0 udev.log_level=0 vt.global_cursor_default=0";
     let mut root_options = format!("{root_args} rootflags=subvol={ROOT} rw lsm={LSM}");
     if !console.is_empty() {

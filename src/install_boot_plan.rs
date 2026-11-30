@@ -41,7 +41,7 @@ pub fn prepare(options: &str, serial: bool) -> Result<Plan> {
         serial
             || !options
                 .split_whitespace()
-                .any(|s| s.starts_with("console=")),
+                .any(|s| s.starts_with("console=") && s != "console=tty0"),
         "serial diagnostics require explicit installer test choice",
     )?;
     let mut files = BTreeMap::new();
@@ -97,8 +97,19 @@ mod tests {
             " enzimos.generation=foreign",
             " enzimos.staged=foreign",
             " console=ttyS0",
+            " console=tty0 console=ttyS0",
+            " console=tty0,115200",
         ] {
             assert!(prepare(&format!("{OPTIONS}{suffix}"), false).is_err());
+        }
+        let graphical = prepare(&format!("{OPTIONS} console=tty0"), false).unwrap();
+        for flavor in ["linux", "linux-lts"] {
+            let path = format!("loader/entries/{flavor}.conf");
+            assert!(
+                std::str::from_utf8(&graphical.files[&path])
+                    .unwrap()
+                    .contains("console=tty0\n")
+            );
         }
         let serial = prepare(&format!("{OPTIONS} console=ttyS0,115200"), true).unwrap();
         assert!(

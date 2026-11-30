@@ -89,6 +89,13 @@ fn generated_storage_and_boot_configuration_preserve_independent_roles_and_encry
     assert!(result.root_options.contains("console=ttyS0,115200n8"));
     assert!(result.hooks.contains("sd-encrypt"));
     assert!(config::render(&a, fs, "A123-B456", None, "").is_err());
+    let recovery = ["cbdefghi"; 8].join("-");
+    let signed = answer(&format!(
+        "{BASE}ENZIMOS_SECURE_BOOT=yes\nENZIMOS_RECOVERY_KEY={recovery}\n"
+    ))
+    .unwrap();
+    let result = config::render(&signed, fs, "A123-B456", Some(luks), "").unwrap();
+    assert!(result.root_options.split_whitespace().any(|word| word == "console=tty0"));
     let unencrypted = answer(&BASE.replace(
         "ENZIMOS_PASSPHRASE=fixture-disk-secret\n",
         "ENZIMOS_ENCRYPT=no\n",
