@@ -11,6 +11,8 @@ pub const ARCH: &str = "initial-arch-install";
 pub const OFFLINE: &str = "initial-offline-install";
 pub const SYSTEM: &str = "initial-system-install";
 pub const BOOT: &str = "initial-bootable-install";
+/// Prefix of the worker's final error line, which the caller repeats in its own error.
+pub const FAILURE: &str = "package job failed: ";
 pub fn configured(operation: &str) -> bool {
     matches!(operation, SYSTEM | BOOT)
 }

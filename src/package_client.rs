@@ -149,6 +149,7 @@ async fn launch_for(target: &mut Target<'_>, media: &Admitted, operation: &str) 
     }
     // The caller's error only says the job stopped answering; the cause is in the job's
     // own log. Show its end on this output so the installer screen and log carry it.
+    let mut cause = None;
     if let Ok(tail) = std::process::Command::new("/usr/bin/journalctl")
         .args([
             "--output=cat",
@@ -165,13 +166,20 @@ async fn launch_for(target: &mut Target<'_>, media: &Admitted, operation: &str) 
             "---- last lines of the package job ({}) ----",
             definition.unit()
         );
-        for line in String::from_utf8_lossy(&tail.stdout).lines() {
+        let text = String::from_utf8_lossy(&tail.stdout);
+        for line in text.lines() {
             if !line.chars().any(|c| c.is_control() && c != '\t') {
                 eprintln!("{line}");
             }
         }
         eprintln!("---- end of package job lines ----");
+        cause = job_failure(&text);
     }
+    // The failure summary and the copied log end with this error, so it names the job's cause.
+    let outcome = match (outcome, cause) {
+        (Err(error), Some(cause)) => Err(Error(format!("{error}; {}{cause}", job::FAILURE))),
+        (outcome, _) => outcome,
+    };
     // Closing the exact channel also causes the independently measured native
     // supervisor to exit if the manager's unique provider has disappeared.
     drop(channel.take());
@@ -191,6 +199,15 @@ async fn launch_for(target: &mut Target<'_>, media: &Admitted, operation: &str) 
         )));
     }
     outcome
+}
+
+/// The worker's final error line in its journal tail, without the prefix.
+pub fn job_failure(tail: &str) -> Option<String> {
+    tail.lines()
+        .rev()
+        .find_map(|line| line.trim().strip_prefix(job::FAILURE))
+        .filter(|cause| !cause.chars().any(|c| c.is_control() && c != '\t'))
+        .map(|cause| cause.chars().take(1200).collect())
 }
 
 /// Stops the journal follower when the package job ends, however it ends.

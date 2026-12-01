@@ -16,7 +16,7 @@ fn main() {
             .block_on(enzimos_installer::package_service::serve(&args[1]))
     })();
     if let Err(error) = result {
-        eprintln!("{error}");
+        eprintln!("{}{error}", enzimos_installer::package_job::FAILURE);
         std::process::exit(2);
     }
 }

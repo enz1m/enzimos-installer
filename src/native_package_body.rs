@@ -6,12 +6,7 @@ use crate::{
 };
 use enzimos_platform::{Error, Result, files, json, memfile, process, require};
 use serde_json::{Value, json as value};
-use std::{
-    collections::BTreeMap,
-    os::{fd::AsFd, unix::fs::symlink},
-    path::Path,
-    time::Duration,
-};
+use std::{collections::BTreeMap, os::fd::AsFd, path::Path, time::Duration};
 pub fn expected(media: &Admitted, operation: &str) -> Result<BTreeMap<String, String>> {
     job::operation(operation)?;
     let mut expected = media
@@ -143,10 +138,7 @@ pub fn install(context: &Received, media: &Admitted, arch: Value) -> Result<Valu
         .collect::<Vec<_>>();
     if !names.is_empty() {
         let args = arguments(&prepared.directory, &names)?;
-        let hooks = work.join("offline-hooks");
-        let hooks_dir = files::create_directory(&hooks, 0o700, 0)?;
-        // Firewalld reads the installed policy at boot; the offline chroot has no daemon to reload.
-        symlink("/dev/null", hooks.join("90-enzimos-remote-firewall.hook"))?;
+        let hooks_dir = package_body::offline_hooks(&work.join("offline-hooks"))?;
         let output = process::run_pinned(
             "/usr/bin/pacman",
             media.images.get("/usr/bin/pacman")?,
@@ -181,8 +173,9 @@ pub fn install(context: &Received, media: &Admitted, arch: Value) -> Result<Valu
             && package_body::output_clean(&output.stderr);
         if !output.status.success() || !clean {
             return Err(Error(format!(
-                "native offline package transaction failed (pacman {}, fatal output: {}); unfinished attempt retained",
-                output.status, !clean
+                "native offline package transaction failed (pacman {}): {}; unfinished attempt retained",
+                output.status,
+                package_body::fatal_lines(&[&output.stdout, &output.stderr]),
             )));
         }
         for (name, bytes) in &materials {

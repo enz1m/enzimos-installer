@@ -10,7 +10,7 @@ use std::{
     fs::File,
     os::{
         fd::{AsFd, AsRawFd},
-        unix::fs::MetadataExt,
+        unix::fs::{MetadataExt, symlink},
     },
     path::Path,
     time::Duration,
@@ -82,6 +82,8 @@ pub fn arguments(selected: &[String]) -> Result<Vec<String>> {
         "@fd:1",
         "--gpgdir",
         "@fd-dir:2",
+        "--hookdir",
+        "@fd-dir:3",
         "--noconfirm",
         "--needed",
         "-U",
@@ -97,14 +99,59 @@ pub fn arguments(selected: &[String]) -> Result<Vec<String>> {
     );
     Ok(args)
 }
+const FATAL_MARKERS: [&[u8]; 3] = [
+    b"error: command failed to execute correctly",
+    b"ERROR:",
+    b"error:",
+];
+fn fatal(line: &[u8]) -> bool {
+    FATAL_MARKERS
+        .iter()
+        .any(|marker| line.windows(marker.len()).any(|part| part == *marker))
+}
 pub fn output_clean(bytes: &[u8]) -> bool {
-    [
-        b"error: command failed to execute correctly".as_slice(),
-        b"ERROR:".as_slice(),
-        b"error:".as_slice(),
-    ]
-    .iter()
-    .all(|marker| !bytes.windows(marker.len()).any(|part| part == *marker))
+    !fatal(bytes)
+}
+/// The first distinct fatal lines of a transaction, in output order, for the
+/// failure summary. The full output stays in the job's retained logs.
+pub fn fatal_lines(outputs: &[&[u8]]) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for line in outputs
+        .iter()
+        .flat_map(|bytes| bytes.split(|b| *b == b'\n'))
+    {
+        if !fatal(line) {
+            continue;
+        }
+        let text: String = String::from_utf8_lossy(line)
+            .chars()
+            .filter(|c| !c.is_control() || *c == '\t')
+            .take(200)
+            .collect();
+        let text = text.trim().to_owned();
+        if !lines.contains(&text) {
+            lines.push(text);
+        }
+        if lines.len() == 4 {
+            break;
+        }
+    }
+    lines.join(" | ")
+}
+/// Package hooks that need a running system or kernels already copied to the
+/// ESP. The boot stage copies the kernels, signs external modules and builds
+/// both initramfs images; the firewall reads its policy when it starts.
+pub const OFFLINE_MASKED_HOOKS: [&str; 3] = [
+    "60-mkinitcpio-remove.hook",
+    "90-mkinitcpio-install.hook",
+    "90-enzimos-remote-firewall.hook",
+];
+pub(crate) fn offline_hooks(directory: &Path) -> Result<File> {
+    let hooks = files::create_directory(directory, 0o700, 0)?;
+    for name in OFFLINE_MASKED_HOOKS {
+        symlink("/dev/null", directory.join(name))?;
+    }
+    Ok(hooks)
 }
 pub fn bootstrap_arguments(selected: &[String], pacman: &str) -> Result<Vec<String>> {
     let mut args = arguments(selected)?;
@@ -336,6 +383,7 @@ pub fn install(context: &Received, media: &Admitted) -> Result<Value> {
         )?;
     }
     let config = memfile::sealed("enzimos-offline-pacman", config().as_bytes())?;
+    let hooks = offline_hooks(&work.join("hooks"))?;
     let image = media.images.get("/usr/bin/pacman")?;
     let pacman = media
         .packages
@@ -363,6 +411,7 @@ pub fn install(context: &Received, media: &Admitted) -> Result<Value> {
             context.target.as_fd(),
             config.as_fd(),
             key_directory.as_fd(),
+            hooks.as_fd(),
         ],
     )?;
     files::atomic_bounded(
@@ -383,10 +432,13 @@ pub fn install(context: &Received, media: &Admitted) -> Result<Value> {
     )?;
     context.recheck()?;
     media.recheck()?;
-    require(
-        output.status.success() && output_clean(&output.stdout) && output_clean(&output.stderr),
-        "offline pacman or package hook failed; unfinished attempt retained",
-    )?;
+    if !output.status.success() || !output_clean(&output.stdout) || !output_clean(&output.stderr) {
+        return Err(Error(format!(
+            "offline pacman or package hook failed (pacman {}): {}; unfinished attempt retained",
+            output.status,
+            fatal_lines(&[&output.stdout, &output.stderr]),
+        )));
+    }
     for (name, bytes) in &materials {
         require(
             files::read(&keys.join(name), 8 * 1024 * 1024, Some(0), true)? == *bytes,
