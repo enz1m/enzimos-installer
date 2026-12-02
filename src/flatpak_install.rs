@@ -51,17 +51,20 @@ fn graphics(
 ) -> Result<()> {
     use crate::flatpak_graphics as gl;
     let mut chosen = BTreeMap::new();
+    let mut installed = None;
     for sideload in std::iter::once(prepared).chain(enzimos) {
         let offered = gl::offered(&media.media, sideload)?;
         if offered.is_empty() {
             continue;
         }
-        let listing = tools.system(context, media, sideload, &gl::LISTING, &[])?;
-        let selected = gl::select(
-            &gl::installed(&listing)?,
-            &offered,
-            &chosen.keys().cloned().collect(),
-        );
+        let runtimes = match &installed {
+            Some(runtimes) => runtimes,
+            None => {
+                let listing = tools.system(context, media, sideload, &gl::LISTING, &[])?;
+                installed.insert(gl::installed(&listing)?)
+            }
+        };
+        let selected = gl::select(runtimes, &offered, &chosen.keys().cloned().collect());
         if selected.is_empty() {
             continue;
         }

@@ -11,7 +11,7 @@ use std::{
         unix::fs::MetadataExt,
     },
     path::Path,
-    time::Duration,
+    time::{Duration, Instant},
 };
 pub(crate) struct Tools {
     flatpak: Source,
@@ -147,6 +147,8 @@ impl Tools {
             descriptors.push(self.flatpak.file.as_fd());
         }
         descriptors.extend_from_slice(extra);
+        let install = arguments.first() == Some(&"install");
+        let started = Instant::now();
         let output = process::run_pinned_offline(
             media.images.get("/usr/bin/chroot")?,
             &args,
@@ -155,6 +157,13 @@ impl Tools {
             2 * 1024 * 1024,
             &descriptors,
         )?;
+        if install {
+            eprintln!(
+                "Installer timing: Flatpak {} transaction {} ms",
+                prepared.layout.source.name(),
+                started.elapsed().as_millis()
+            );
+        }
         self.recheck(context)?;
         prepared.recheck(&media.media)?;
         media.recheck()?;

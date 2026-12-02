@@ -255,6 +255,7 @@ pub fn install(context: &Received, media: &Admitted) -> Result<Value> {
         // of the supervised mount identity. Move the extracted children in-place.
         let staging =
             files::create_directory_relative(&context.target, Path::new(EXTRACTION), 0o700, 0)?;
+        let extraction = std::time::Instant::now();
         let output = process::run_pinned(
             "/usr/bin/unsquashfs",
             media.images.get("/usr/bin/unsquashfs")?,
@@ -291,8 +292,13 @@ pub fn install(context: &Received, media: &Admitted) -> Result<Value> {
                 String::from_utf8_lossy(&output.stderr)
             ),
         )?;
+        eprintln!(
+            "Installer timing: system image unpack {} ms",
+            extraction.elapsed().as_millis()
+        );
         context.recheck()?;
         media.recheck()?;
+        let publication = std::time::Instant::now();
         move_image_children(
             &staging,
             &context.target,
@@ -300,6 +306,10 @@ pub fn install(context: &Received, media: &Admitted) -> Result<Value> {
             mount_identity::id(context.target.as_fd(), true)?,
         )?;
         std::fs::remove_dir(root.join(EXTRACTION))?;
+        eprintln!(
+            "Installer timing: system image move {} ms",
+            publication.elapsed().as_millis()
+        );
         context.recheck()?;
         authority.empty()?;
         database(&context.target, &image.inventory)?;
@@ -456,7 +466,12 @@ fn result(
     media: &Admitted,
     installed: &BTreeMap<String, String>,
 ) -> Result<Value> {
+    let sync = std::time::Instant::now();
     context.target.sync_all()?;
+    eprintln!(
+        "Installer timing: system root fsync {} ms",
+        sync.elapsed().as_millis()
+    );
     context.recheck()?;
     media.recheck()?;
     let mut body = value!({"schema":1,"operation":"initial-arch-install",

@@ -189,7 +189,12 @@ pub fn install(context: &Received, media: &Admitted, arch: Value) -> Result<Valu
     package_body::database(&context.target, &installed)?;
     crate::media_plan::installed_desktop(&context.target, &media.manifest)?;
     let publication = crate::install_authority::publish(context, media, &prepared)?;
+    let sync = std::time::Instant::now();
     context.target.sync_all()?;
+    eprintln!(
+        "Installer timing: native package root fsync {} ms",
+        sync.elapsed().as_millis()
+    );
     let result = value!({"schema":1,"operation":context.request["operation"],"request_sha256":json::fingerprint(&context.request)?,
         "arch":arch,"installed":installed,"authority":publication,"exit_code":0,"development_artifact":true,"release_authorized":false});
     files::atomic(
