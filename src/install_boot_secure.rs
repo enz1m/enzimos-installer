@@ -111,6 +111,7 @@ pub(crate) fn prepare(context: &Received, media: &Admitted, options: &str) -> Re
         context.recheck()?;
         let before = artifacts::measure(&context.target, name)?;
         let absolute = format!("/{name}");
+        eprintln!("==> signing Secure Boot loader {absolute}");
         crate::install_config_tools::run_timeout(
             context,
             media,
@@ -159,6 +160,7 @@ pub(crate) fn prepare(context: &Received, media: &Admitted, options: &str) -> Re
         let destination = format!("/boot{relative}");
         let linux = format!("/boot/vmlinuz-{flavor}");
         let ramdisk = format!("/boot/initramfs-{flavor}.img");
+        eprintln!("==> building and signing the {flavor} boot image");
         crate::install_config_tools::run_timeout(
             context,
             media,
