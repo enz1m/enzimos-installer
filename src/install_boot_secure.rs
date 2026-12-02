@@ -39,7 +39,12 @@ pub(crate) fn shim_member(media: &Admitted, source: &str, digest: &str) -> Resul
     Ok(bytes)
 }
 
-pub(crate) fn prepare(context: &Received, media: &Admitted, options: &str) -> Result<Vec<String>> {
+pub(crate) fn prepare(
+    context: &Received,
+    media: &Admitted,
+    options: &str,
+    boot_files: &Value,
+) -> Result<Vec<String>> {
     let source = context
         .answers
         .as_ref()
@@ -146,11 +151,17 @@ pub(crate) fn prepare(context: &Received, media: &Admitted, options: &str) -> Re
         "initial owner UKI destination cannot cross another mount",
     )?;
     for flavor in ["linux", "linux-lts"] {
-        let kernel = artifacts::measure(&context.target, &format!("boot/vmlinuz-{flavor}"))?;
-        let initrd = artifacts::measure(&context.target, &format!("boot/initramfs-{flavor}.img"))?;
+        let kernel = &boot_files[format!("boot/vmlinuz-{flavor}")];
+        let initrd = &boot_files[format!("boot/initramfs-{flavor}.img")];
+        let kernel_sha = kernel["sha256"]
+            .as_str()
+            .ok_or_else(|| Error("kernel receipt digest missing".into()))?;
+        let initrd_sha = initrd["sha256"]
+            .as_str()
+            .ok_or_else(|| Error("initramfs receipt digest missing".into()))?;
         let digest = enzimos_policy::signed_entry::digest(
-            kernel["sha256"].as_str().unwrap(),
-            initrd["sha256"].as_str().unwrap(),
+            kernel_sha,
+            initrd_sha,
             options,
             &json::sha256(&certificate),
         )?;
@@ -190,12 +201,7 @@ pub(crate) fn prepare(context: &Received, media: &Admitted, options: &str) -> Re
             Some(0),
             true,
         )?;
-        enzimos_policy::secure_artifacts::verify_payload(
-            &uki,
-            kernel["sha256"].as_str().unwrap(),
-            initrd["sha256"].as_str().unwrap(),
-            options,
-        )?;
+        enzimos_policy::secure_artifacts::verify_payload(&uki, kernel_sha, initrd_sha, options)?;
         let name = format!("boot/loader/entries/{flavor}.conf");
         let entries =
             files::directory_relative(&context.target, Path::new("boot/loader/entries"), Some(0))?;

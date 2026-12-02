@@ -85,7 +85,14 @@ pub fn install(context: &Received, media: &Admitted, configured: Value) -> Resul
             true,
         )?;
     }
-    crate::install_config_tools::run_boot_tool(context, media, "/usr/bin/mkinitcpio", &["-P"])?;
+    std::thread::scope(|scope| {
+        let lts = scope.spawn(|| build_initramfs(context, media, "linux-lts"));
+        let regular = build_initramfs(context, media, "linux");
+        let lts = lts
+            .join()
+            .map_err(|_| Error("LTS initramfs build thread failed".into()))?;
+        regular.and(lts)
+    })?;
     let mut kernel_names = vec![theme];
     for (flavor, kernel) in &kernels {
         require(
@@ -94,7 +101,6 @@ pub fn install(context: &Received, media: &Admitted, configured: Value) -> Resul
             "initramfs generation changed the staged kernel",
         )?;
         let name = format!("boot/initramfs-{flavor}.img");
-        artifacts::measure(&context.target, &name)?;
         if source.answers.desktop {
             crate::install_boot_theme::verify_initramfs(context, media, &name)?;
         }
@@ -118,7 +124,7 @@ pub fn install(context: &Received, media: &Admitted, configured: Value) -> Resul
     receipt::advance(context, &mut body, "loaders", &loaders)?;
     receipt::advance(context, &mut body, "entries", &entries)?;
     let signed = if body["security"]["firmware"]["enabled"] == true {
-        crate::install_boot_secure::prepare(context, media, &plan.options)?
+        crate::install_boot_secure::prepare(context, media, &plan.options, &body["files"])?
     } else {
         Vec::new()
     };
@@ -250,6 +256,16 @@ pub fn install(context: &Received, media: &Admitted, configured: Value) -> Resul
         value!({"schema":1,"operation":job::BOOT,"system":configured,"boot":body,"exit_code":0,"boot_complete":true,"installed_qualified":false}),
     )
 }
+fn build_initramfs(context: &Received, media: &Admitted, flavor: &str) -> Result<()> {
+    eprintln!("==> building the {flavor} initramfs");
+    crate::install_config_tools::run_boot_tool(
+        context,
+        media,
+        "/usr/bin/mkinitcpio",
+        &["-p", flavor],
+    )
+}
+
 fn pending(root: &File) -> Result<Value> {
     let dir = files::directory_relative(root, Path::new("var/lib/enzimos-control"), Some(0))?;
     let file = files::open_relative(&dir, Path::new("recovery-image-pending"))?;

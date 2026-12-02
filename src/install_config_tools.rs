@@ -64,7 +64,7 @@ pub(crate) fn run_boot_tool(
     require(
         matches!(
             (program, args),
-            ("/usr/bin/mkinitcpio", ["-P"])
+            ("/usr/bin/mkinitcpio", ["-p", "linux" | "linux-lts"])
                 | (
                     "/usr/lib/enzimos-native/enzimos-policy",
                     ["secure-boot", "sign" | "build-uki", ..]
