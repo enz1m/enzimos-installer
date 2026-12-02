@@ -85,14 +85,7 @@ pub fn install(context: &Received, media: &Admitted, configured: Value) -> Resul
             true,
         )?;
     }
-    crate::install_config_tools::run_timeout(
-        context,
-        media,
-        "/usr/bin/mkinitcpio",
-        &["-P"],
-        &[],
-        Duration::from_secs(900),
-    )?;
+    crate::install_config_tools::run_boot_tool(context, media, "/usr/bin/mkinitcpio", &["-P"])?;
     let mut kernel_names = vec![theme];
     for (flavor, kernel) in &kernels {
         require(

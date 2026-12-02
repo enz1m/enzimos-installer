@@ -4,7 +4,7 @@ use crate::{install_boot_files as artifacts, media_packages::Admitted, package_h
 use enzimos_platform::{Error, Result, files, json, require};
 use enzimos_policy::secure_boot;
 use serde_json::{Value, json as value};
-use std::{path::Path, time::Duration};
+use std::path::Path;
 pub(crate) const LOADERS: [&str; 4] = [
     "boot/EFI/systemd/systemd-bootx64.efi",
     "boot/EFI/BOOT/BOOTX64.EFI",
@@ -112,13 +112,11 @@ pub(crate) fn prepare(context: &Received, media: &Admitted, options: &str) -> Re
         let before = artifacts::measure(&context.target, name)?;
         let absolute = format!("/{name}");
         eprintln!("==> signing Secure Boot loader {absolute}");
-        crate::install_config_tools::run_timeout(
+        crate::install_config_tools::run_boot_tool(
             context,
             media,
             "/usr/lib/enzimos-native/enzimos-policy",
             &["secure-boot", "sign", "--source", &absolute],
-            &[],
-            Duration::from_secs(600),
         )?;
         let after = artifacts::measure(&context.target, name)?;
         loader_receipts.insert(
@@ -161,7 +159,7 @@ pub(crate) fn prepare(context: &Received, media: &Admitted, options: &str) -> Re
         let linux = format!("/boot/vmlinuz-{flavor}");
         let ramdisk = format!("/boot/initramfs-{flavor}.img");
         eprintln!("==> building and signing the {flavor} boot image");
-        crate::install_config_tools::run_timeout(
+        crate::install_config_tools::run_boot_tool(
             context,
             media,
             "/usr/lib/enzimos-native/enzimos-policy",
@@ -177,8 +175,6 @@ pub(crate) fn prepare(context: &Received, media: &Admitted, options: &str) -> Re
                 "--destination",
                 &destination,
             ],
-            &[],
-            Duration::from_secs(900),
         )?;
         let output_name = format!("boot{relative}");
         let uki = files::read_file(

@@ -52,8 +52,53 @@ pub(crate) fn tool_output(
     timeout: Duration,
     extra: &[std::os::fd::BorrowedFd<'_>],
 ) -> Result<Vec<u8>> {
+    run_tool(context, media, program, args, input, timeout, extra, None)
+}
+
+pub(crate) fn run_boot_tool(
+    context: &Received,
+    media: &Admitted,
+    program: &str,
+    args: &[&str],
+) -> Result<()> {
     require(
-        !timeout.is_zero() && timeout <= Duration::from_secs(900) && extra.len() <= 1,
+        matches!(
+            (program, args),
+            ("/usr/bin/mkinitcpio", ["-P"])
+                | (
+                    "/usr/lib/enzimos-native/enzimos-policy",
+                    ["secure-boot", "sign" | "build-uki", ..]
+                )
+        ),
+        "extended deadline is reserved for installation boot tools",
+    )?;
+    run_tool(
+        context,
+        media,
+        program,
+        args,
+        &[],
+        Duration::from_secs(60 * 60),
+        &[],
+        Some(Duration::from_secs(25 * 60)),
+    )
+    .map(drop)
+}
+
+fn run_tool(
+    context: &Received,
+    media: &Admitted,
+    program: &str,
+    args: &[&str],
+    input: &[u8],
+    timeout: Duration,
+    extra: &[std::os::fd::BorrowedFd<'_>],
+    inactivity: Option<Duration>,
+) -> Result<Vec<u8>> {
+    require(
+        !timeout.is_zero()
+            && (inactivity.is_some() || timeout <= Duration::from_secs(900))
+            && extra.len() <= 1,
         "installed configuration tool timeout or descriptor bound",
     )?;
     require(
@@ -85,15 +130,28 @@ pub(crate) fn tool_output(
     arguments.extend_from_slice(args);
     let mut descriptors = vec![context.target.as_fd()];
     descriptors.extend_from_slice(extra);
-    let result = process::run_pinned(
-        "/usr/bin/chroot",
-        media.images.get("/usr/bin/chroot")?,
-        &arguments,
-        input,
-        timeout,
-        1024 * 1024,
-        &descriptors,
-    )?;
+    let chroot = media.images.get("/usr/bin/chroot")?;
+    let result = if let Some(inactivity) = inactivity {
+        process::run_pinned_with_inactivity(
+            "/usr/bin/chroot",
+            chroot,
+            &arguments,
+            timeout,
+            inactivity,
+            1024 * 1024,
+            &descriptors,
+        )
+    } else {
+        process::run_pinned(
+            "/usr/bin/chroot",
+            chroot,
+            &arguments,
+            input,
+            timeout,
+            1024 * 1024,
+            &descriptors,
+        )
+    }?;
     context.recheck()?;
     media.recheck()?;
     // chpasswd output is deliberately not logged or returned to the caller.
