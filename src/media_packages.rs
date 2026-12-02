@@ -142,7 +142,7 @@ impl Admitted {
         let media = Media::open()?;
         let bytes = if check {
             eprintln!("==> checking the installation medium");
-            media.verify_manifest()?
+            crate::media_review::verify(&media)?
         } else {
             0
         };

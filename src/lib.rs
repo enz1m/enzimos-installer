@@ -66,6 +66,7 @@ mod mapper;
 pub mod media_manifest;
 pub mod media_packages;
 pub mod media_plan;
+pub mod media_review;
 pub mod media_source;
 mod mount_admission;
 mod mount_owner;

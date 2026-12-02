@@ -6,7 +6,13 @@
 set -uo pipefail
 export PATH=/usr/bin
 udevadm settle --timeout=30 || true
-if [[ -n $(blkid -L ENZIMOS_ANSWERS 2>/dev/null) ]] || grep -qw enzimos.text /proc/cmdline; then
+if [[ -n $(blkid -L ENZIMOS_ANSWERS 2>/dev/null) ]]; then
+    exec systemctl --no-block start enzimos-installer.service
+fi
+systemd-run --quiet --no-block --collect --unit=enzimos-live-media-review \
+    --property=RuntimeMaxSec=1800 \
+    /usr/lib/enzimos-installer/enzimos-installer-native verify-live-media
+if grep -qw enzimos.text /proc/cmdline; then
     exec systemctl --no-block start enzimos-installer.service
 fi
 systemctl --no-block start enzimos-installer-ui.service

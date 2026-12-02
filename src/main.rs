@@ -38,6 +38,10 @@ fn execute(args: &[String]) -> Result<Value> {
             };
             enzimos_installer::answer_volume::inspect(label)
         },
+        Some("verify-live-media") if args.len()==1 => {
+            enzimos_installer::media_review::early()?;
+            Ok(Value::Null)
+        },
         Some("install-console") if args.len()==1 => enzimos_installer::console::install(false),
         Some("install-serial-console") if args.len()==1 => enzimos_installer::console::install(true),
         Some("install-fresh-from-stdin") if args.len()==1 => {

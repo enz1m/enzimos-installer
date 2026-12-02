@@ -164,6 +164,31 @@ impl Media {
         let file = self.member(path, max as u64)?;
         files::read_file(&file, max, Some(0), true)
     }
+    pub(crate) fn readonly_binding(&self) -> Result<Option<serde_json::Value>> {
+        self.recheck()?;
+        // A read-only filesystem mount alone does not exclude writes to its block device.
+        for node in self.graph.nodes.values() {
+            if !files::read_kernel(&node.path.join("ro"), 16).is_ok_and(|ro| ro == b"1\n") {
+                return Ok(None);
+            }
+        }
+        if self
+            .graph
+            .leaves
+            .iter()
+            .any(|device| self.graph.nodes[device].disk_sequence.is_none())
+        {
+            return Ok(None);
+        }
+        Ok(Some(serde_json::json!({
+            "mount": self.mount,
+            "device": [self.row.major, self.row.minor],
+            "storage": self.graph.json(),
+            "directory": self.identity,
+            "manifest_inode": self.manifest_identity,
+            "manifest_sha256": self.manifest_sha256,
+        })))
+    }
     pub fn verify_manifest(&self) -> Result<u64> {
         self.recheck()?;
         let mut total = 0u64;
