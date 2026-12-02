@@ -3,7 +3,7 @@ fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let result = (|| -> enzimos_platform::Result<()> {
         enzimos_installer::setup::live()?;
-        // The graphical installer follows this worker's journal; tool output goes there live.
+        // The frontend reads the worker's journal for live progress.
         enzimos_platform::process::echo_child_output(true);
         enzimos_platform::require(
             args.len() == 2 && args[0] == "serve",

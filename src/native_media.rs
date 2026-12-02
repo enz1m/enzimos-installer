@@ -23,7 +23,6 @@ pub const APPS: [&str; 19] = [
     "background-apps",
     "dev-monitor",
     "xdg-desktop-portal-hyprland",
-    // The default 'enzim' icon theme (data only).
     "icon-theme",
 ];
 /// Native components that take an Arch package's place: the media leave that
@@ -155,7 +154,6 @@ pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<
         ("update_client", "enzimos-update-client", 128),
         ("mcp_center", "enzui-mcp-center", 128),
         ("activity_service", "enzimos-activity-service", 32),
-        // The on-disk recovery environment: about 1.2 GB of compressed images.
         ("recovery_env", "enzimos-recovery-env", 2048),
     ] {
         let row = &manifest[key];
@@ -213,10 +211,7 @@ pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<
             APPS.contains(&component.as_str()),
             "unreviewed native application component",
         )?;
-        // The thin developer descriptor is build inventory, not installed code authority.
-        // The original schema-one builder omitted its fixed 0.1.0 default.
-        // Absence is the one legacy form; explicit null/type errors cannot
-        // select it. Both forms retain a closed field set and exact pkgver.
+        // Schema one permits an absent version as 0.1.0. Explicit null and other wrong types are invalid.
         let mut fields = "package_name release sha256 revision profile".to_owned();
         if row.get("version").is_some() {
             fields.push_str(" version");

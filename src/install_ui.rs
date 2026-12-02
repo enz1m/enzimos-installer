@@ -33,7 +33,7 @@ pub fn validate_completion(result: &Value) -> Result<()> {
         "graphical installation has no completed, normally closed preparation",
     )
 }
-/// The line headless harnesses and the graphical frontend treat as success.
+// The frontend and headless callers use this line to detect success.
 pub(crate) fn pass_line(source: &Source) -> Result<String> {
     let firmware = source.boot_security.receipt()?;
     Ok(format!(

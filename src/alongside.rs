@@ -57,9 +57,7 @@ impl GptOperation {
         })
     }
 }
-// sfdisk reports the inherited /proc descriptor spelling as its device label.
-// Reservation receipts can occupy additional descriptors between the two reads;
-// normalize only that spelling and its validated canonical partition suffixes.
+// Normalize the inherited descriptor spelling because receipts can shift its number between reads.
 fn descriptor_labels(mut table: Value) -> Result<Value> {
     let alias = text(&table["device"])?.to_owned();
     let fd = alias
@@ -113,9 +111,7 @@ fn gpt(
     } else {
         None
     };
-    // Even a successful --no-act call queues udev timestamp refreshes. Retain
-    // the original one-use reservation through settlement; independently prove
-    // that a preview left the actual GPT unchanged before observing its epoch.
+    // Even sfdisk --no-act can refresh udev timestamps. Verify GPT bytes before settling the epoch.
     let epoch = session.disk().begin_write(role)?;
     let output = process::run_with_fds(
         "/usr/bin/sfdisk",

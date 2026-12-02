@@ -36,8 +36,7 @@ pub(crate) fn transition(before: &files::FileIdentity, after: &files::FileIdenti
             && before.7 & 0o002 == 0,
         "known write replaced or changed original block inode authority",
     )
-    // Timestamps are not compared: they follow the wall clock, which steps back when the
-    // live system first syncs time on a machine whose hardware clock runs ahead.
+    // Live time synchronization can move the device timestamps backwards.
 }
 pub(crate) struct Epoch {
     original: File,

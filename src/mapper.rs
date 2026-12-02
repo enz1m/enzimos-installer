@@ -304,11 +304,9 @@ impl Mapper {
         partition: &PartitionFile,
     ) -> Result<()> {
         self.recheck(source, disk, partition)?;
-        // Release our block opener before normal removal. The immutable kernel
-        // UUID, including this attempt's random name, is the removal selector.
+        // Only the immutable kernel UUID identifies the mapping for removal.
         self.file.take();
-        // Epoch retains a duplicate of the original description. Both references
-        // must retire before normal removal; a retained clone must not create EBUSY.
+        // The epoch owns a duplicate opener that must close before normal removal.
         self.epoch.take();
         let result = process::run(
             "/usr/bin/dmsetup",

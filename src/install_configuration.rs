@@ -152,9 +152,7 @@ fn material_for(
         Some(0),
         false,
     )?;
-    // Arch's locale-gen ignores unknown locales and sd-vconsole silently skips a
-    // missing keymap (the LUKS prompt then uses the wrong layout): refuse both
-    // before anything is published instead.
+    // locale-gen skips unknown locales and sd-vconsole can silently skip a missing keymap.
     let supported = files::read_file(
         &files::open_relative(root, Path::new("usr/share/i18n/SUPPORTED"))?,
         1 << 20,

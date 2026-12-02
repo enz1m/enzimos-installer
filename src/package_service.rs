@@ -156,7 +156,6 @@ pub async fn serve(id: &str) -> Result<()> {
     acknowledged(&channel, &context, id, started)?;
     let result = std::thread::scope(|scope| -> Result<Value> {
         let execution = scope.spawn(|| {
-            // Phase markers: the graphical installer follows this journal and moves its stages.
             eprintln!("==> installing the system packages");
             let arch = package_body::install(&context, &verified)
                 .map_err(|e| Error(format!("Arch package installation: {e}")))?;
@@ -204,8 +203,7 @@ pub async fn serve(id: &str) -> Result<()> {
                 Ok(arch)
             }
         });
-        // pacman buffers its own output when it is not on a terminal, but logs and flushes
-        // every package and hook to its install log: follow that for live progress.
+        // Pacman buffers redirected output but flushes per-package progress to its install log.
         let mut pacman_log = PacmanLog::new(&context.target);
         while !execution.is_finished() {
             if let Err(error) = supervision(&context, Some(&verified), &channel, id, started) {

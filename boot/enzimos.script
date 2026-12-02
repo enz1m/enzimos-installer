@@ -46,11 +46,8 @@ fun refresh() {
         fill_left.SetOpacity(1);fill_right.SetOpacity(1);
     } else {
         track.SetOpacity(0);fill.SetOpacity(0);fill_left.SetOpacity(0);fill_right.SetOpacity(0);
-        # KMS may replace the firmware framebuffer after the first prompt.
-        # SetImage marks the sprite's damage region even when pixels are unchanged.
         if (mode=="password") {
-            # A renderer modeset can clear the scanout after the initial prompt.
-            # Repaint the static scene occasionally, without animating the wait.
+            # Reattach the same image to damage the static prompt after a KMS modeset.
             repaint_ticks++;
             if (repaint_ticks>=30) {
                 Window.SetBackgroundTopColor(0.94, 0.95, 0.98);

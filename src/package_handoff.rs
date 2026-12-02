@@ -350,8 +350,7 @@ impl Received {
         })
     }
     fn recheck_staged(&self, stage: &dyn Fn(&'static str)) -> Result<()> {
-        // Called per extracted file and by the supervision loop; a full check from the
-        // last second stands (on a slow laptop thousands of repeats cost minutes).
+        // Reuse a full check for at most one second during extraction and supervision.
         if self.recent.fresh() {
             return Ok(());
         }

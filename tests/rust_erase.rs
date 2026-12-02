@@ -171,7 +171,6 @@ fn systemd_repart_writes_the_reviewed_geometry() {
         let result = erase::verify(&realized, &table).unwrap();
         assert_eq!(result["plan"], realized);
         assert_eq!(result["root"], "/dev/vda3");
-        // The realized plan is still exactly the reviewed layout for its GUIDs.
         let guids = [
             realized["label_id"].as_str().unwrap().to_owned(),
             guids()[1].clone(),

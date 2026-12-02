@@ -3,9 +3,7 @@
 set -euo pipefail
 [[ $# == 0 ]] || exit 2
 export PATH=/usr/bin LC_ALL=C
-# Keep a root-readable copy of everything the installer prints (the failure banner
-# points here, and it can be followed over SSH on development media); the graphical
-# installer still reads stdout and stderr separately.
+# Retain a root-readable log while preserving separate streams for the frontend.
 log=/run/enzimos-install.log
 : > "$log"
 chmod 0644 "$log"

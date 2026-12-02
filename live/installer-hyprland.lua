@@ -1,8 +1,6 @@
 -- SPDX-License-Identifier: MIT
--- Installer kiosk compositor: the enzUI wallpaper and the installer window, nothing else.
 -- Closing the installer ends the compositor.
--- Scale 1 until start: Hyprland's "auto" divides by the panel's reported size, and panels
--- that report none (common on older laptops) come out at 2x with the window off-screen.
+-- Use scale 1 at startup because missing panel dimensions can make auto scale too large.
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
@@ -27,8 +25,7 @@ hl.window_rule({
     name = "installer-window", match = { class = "^org[.]enzimos[.]Installer$" },
     float = true, center = true, size = "1080 740", decorate = false,
 })
--- The largest scale that keeps a 1280x800 logical desktop and an exact logical size;
--- 1 for anything smaller. Chosen from pixels alone, never from the reported panel size.
+-- Use pixel dimensions to retain an integral logical output of at least 1280x800 when possible.
 local function kiosk_scale(width, height)
     for _, scale in ipairs({ 2, 1.6, 1.5, 1.25 }) do
         local w, h = width / scale, height / scale
@@ -39,7 +36,6 @@ local function kiosk_scale(width, height)
     return 1
 end
 hl.on("hyprland.start", function()
-    -- Floating windows must fit the logical output, including small VM displays.
     local monitors = hl.get_monitors()
     local monitor = monitors[1]
     if monitor then

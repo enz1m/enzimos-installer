@@ -74,7 +74,7 @@ pub fn locale_gen(input: &str, locale: &str) -> Result<String> {
     }
     Ok(output)
 }
-/// The mkinitcpio hook that adds the Surface keyboard chain for the LUKS prompt.
+/// The initramfs hook that makes the built-in keyboard available for disk unlock.
 pub const SURFACE_KEYBOARD_HOOK: &str = "enzimos-surface-keyboard";
 /// Its install script, written to `etc/initcpio/install/`. `add_module` skips a
 /// missing optional module; `MODULES` entries would fail at every boot.
@@ -121,7 +121,7 @@ pub fn mkinitcpio(input: &str, hooks: &str) -> Result<String> {
             .trim_start()
             .starts_with("MODULES+=(pinctrl_sunrisepoint?")
         {
-            // The earlier form of the Surface keyboard chain.
+            // Recognize the legacy built-in keyboard module list.
             continue;
         } else {
             output.push_str(line);

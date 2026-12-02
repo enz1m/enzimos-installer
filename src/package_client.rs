@@ -86,8 +86,7 @@ async fn launch_for(target: &mut Target<'_>, media: &Admitted, operation: &str) 
     // An unconfirmed start keeps the target lifetime fenced. No request files
     // have been sent, and the journal remains available for inspection.
     let owner = native_worker_manager::start_for(&manager, &definition).await?;
-    // Forward the worker's live output (tools and phase markers) to this caller's
-    // output, which the graphical installer shows. Best effort: the job never depends on it.
+    // Worker output is best effort so a failed log forward cannot stop package installation.
     let follower = std::process::Command::new("/usr/bin/journalctl")
         .args([
             "--follow",
@@ -147,8 +146,7 @@ async fn launch_for(target: &mut Target<'_>, media: &Admitted, operation: &str) 
         stage("successful worker closure", target.package_stopped(&owner))?;
         return outcome;
     }
-    // The caller's error only says the job stopped answering; the cause is in the job's
-    // own log. Show its end on this output so the installer screen and log carry it.
+    // The worker journal carries the cause when the caller can only observe a stopped job.
     let mut cause = None;
     if let Ok(tail) = std::process::Command::new("/usr/bin/journalctl")
         .args([
@@ -175,7 +173,6 @@ async fn launch_for(target: &mut Target<'_>, media: &Admitted, operation: &str) 
         eprintln!("---- end of package job lines ----");
         cause = job_failure(&text);
     }
-    // The failure summary and the copied log end with this error, so it names the job's cause.
     let outcome = match (outcome, cause) {
         (Err(error), Some(cause)) => Err(Error(format!("{error}; {}{cause}", job::FAILURE))),
         (outcome, _) => outcome,
@@ -215,7 +212,6 @@ struct Follower(Option<std::process::Child>);
 impl Drop for Follower {
     fn drop(&mut self) {
         if let Some(child) = &mut self.0 {
-            // Let the last lines through before stopping.
             std::thread::sleep(Duration::from_millis(500));
             let _ = child.kill();
             let _ = child.wait();

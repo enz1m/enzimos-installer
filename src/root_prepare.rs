@@ -189,7 +189,6 @@ pub(crate) fn prepare_session(
     )?;
     let attempt: Result<Value> = (|| {
         if !source.answers.encrypted {
-            // Already formatted by the previous phase: never repeat mkfs.
             root.recheck(disk)?;
             session.recheck(source)?;
             return Ok(formatted["root_filesystem"].clone());

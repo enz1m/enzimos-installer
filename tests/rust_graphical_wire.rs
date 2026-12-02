@@ -124,7 +124,6 @@ fn graphical_completion_refuses_incomplete_or_automatic_finish_outcomes() {
         assert!(validate_completion(&altered).is_err());
     }
     assert!(validate_completion(&serde_json::json!({})).is_err());
-    // The UI recognizes these stage markers.
     assert!(stage_line(Stage::Disk).starts_with("==> "));
     assert!(stage_line(Stage::Disk).contains("creating the enzimOS layout"));
     assert!(stage_line(Stage::Packages).contains("installing the offline package set"));

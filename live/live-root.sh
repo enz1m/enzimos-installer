@@ -61,10 +61,7 @@ if [[ -f /usr/lib/enzimos-live/overlay.tar ]]; then
     bsdtar -xpf /usr/lib/enzimos-live/overlay.tar -C /sysroot --numeric-owner
 fi
 
-# Maintenance inherited from the installed package set has no role in a RAM
-# live root. In particular Snapper's ten-minute cleanup timer creates a private
-# mount namespace containing an in-progress target. Keep those units masked
-# only in this ephemeral overlay; installed target units are configured separately.
+# Mask maintenance only in the live overlay so private mounts cannot retain target mounts.
 mkdir -p /sysroot/etc/systemd/system
 for unit in \
     snapper-cleanup.service snapper-cleanup.timer \

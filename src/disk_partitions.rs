@@ -4,8 +4,6 @@ use crate::disk_guard::{Device, device};
 use enzimos_platform::{Result, require};
 use std::{collections::BTreeSet, path::Path};
 
-// The caller supplies the original kernel disk path and its bounded kernel reader.
-// This metadata helper grants no disk, filesystem or execution authority.
 pub(crate) fn enumerate(
     root: &Path,
     read: impl Fn(&Path) -> Result<String>,

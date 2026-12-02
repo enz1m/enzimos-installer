@@ -52,7 +52,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
         0,
         &mut guard,
     )?;
-    // Preserve the public per-file review used by the existing desktop status UI.
+    // The status UI requires a review record for each file.
     let parent =
         files::ensure_directory_relative(&context.target, Path::new("usr/share/enzui"), 0o755, 0)?;
     guard()?;

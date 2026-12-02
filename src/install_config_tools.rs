@@ -189,7 +189,6 @@ pub(crate) fn account(context: &Received, media: &Admitted) -> Result<()> {
     )?;
     shadow_present(&context.target, &answers.username)
 }
-/// The everyday folders a new home starts with, and the XDG map apps use to find them.
 pub(crate) const HOME_FOLDERS: [&str; 6] = [
     "Documents",
     "Downloads",

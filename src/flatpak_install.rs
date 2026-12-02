@@ -18,7 +18,6 @@ use std::{
     path::{Component, Path},
 };
 pub(crate) const RECORD: &str = "flatpaks.json";
-/// The native Store binary is a full GUI application (about 49 MiB today).
 pub(crate) const STORE_LIMIT: u64 = 128 * 1024 * 1024;
 pub(crate) const REMOTE: &str = "usr/share/enzimos/flathub.flatpakrepo";
 pub(crate) const APPS: &str = "usr/share/enzimos/default-flatpaks.txt";

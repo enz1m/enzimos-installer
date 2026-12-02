@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: MIT
-# The graphical installer: an unprivileged kiosk compositor session on tty1 (logind seat access
-# through PAM). Closing the installer starts it again; it falls back to the text
-# installer if the graphical session cannot run at all.
+# PAM grants seat access. The text installer is the graphical session's fallback.
 [Unit]
 Description=enzimOS installer (graphical)
 Conflicts=getty@tty1.service

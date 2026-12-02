@@ -28,8 +28,7 @@ pub(crate) fn prepare_graphical(source: &Source) -> Result<Value> {
 pub(crate) fn prepare_fresh(source: &Source, finish: bool, graphical: bool) -> Result<Value> {
     source.recheck()?;
     let lock = enzimos_platform::files::Lock::acquire(Path::new(crate::install_session::LOCK), 0)?;
-    // Only fresh preparations are allowed. An existing or partial area intent
-    // remains a refusal, rather than an exception followed by adoption/retry.
+    // A partial intent blocks reuse of the preparation area.
     enzimos_policy::installer_mount_area::create(&lock)?;
     source.recheck()?;
     enzimos_policy::installer_mount_area::create_storage(&lock)?;
@@ -168,8 +167,6 @@ fn run_with_lock(
             store.checkpoint("bootable", package)?;
             store.checkpoint("storage-closed", package)?;
             if finish {
-                // Unattended runs end in power-off; report success first, on
-                // the console and the serial port, as the graphical path does.
                 if source.boot_security.uses_shim()
                     && let Some(owner) = source.boot_security.material()
                 {

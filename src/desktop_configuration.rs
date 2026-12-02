@@ -255,9 +255,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
             "/usr/bin/systemctl",
             vec!["--root", "/", "set-default", "graphical.target"],
         ),
-        // Every account, not only the first: the activity broker and the MCP
-        // center have no socket or bus activation, so an account created after
-        // installation would otherwise never run them.
+        // The broker and MCP Center need session activation for every account.
         (
             "/usr/bin/systemctl",
             vec![
@@ -403,9 +401,7 @@ impl Activation {
 #[cfg(test)]
 mod repro_tests {
     use super::*;
-    /// Run against an installed scratch root as namespace root:
-    /// ENZIMOS_REPRO_ROOT=work/repro-root unshare --map-auto --map-root-user \
-    ///   cargo test -- --ignored desktop_edits_apply_to_installed_root
+    // For this check, set ENZIMOS_REPRO_ROOT to an installed scratch root and run as namespace root.
     #[test]
     #[ignore]
     fn desktop_edits_apply_to_installed_root() {

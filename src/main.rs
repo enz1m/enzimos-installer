@@ -215,9 +215,7 @@ fn main() {
                 );
                 std::process::exit(1);
             }
-            // The graphical network/partition helpers consume stdout JSON even
-            // on refusal. Keep their original wire and exit status separate
-            // from the native coordinator's diagnostic stderr contract.
+            // Network and partition frontends read refusal details as stdout JSON.
             let graphical = (args.len() == 1 && args[0] == "network")
                 || (args.len() == 3 && args[0] == "partition" && args[1] == "inspect");
             if graphical {

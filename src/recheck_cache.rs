@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Reuse a successful full re-check for a short window. Long jobs re-validate their
-//! inputs before every step (per overlay file, every supervision tick); repeating the
-//! full scan thousands of times dominated install time on slower machines.
+//! Briefly cache full validation for per-file installation and worker supervision.
 use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},

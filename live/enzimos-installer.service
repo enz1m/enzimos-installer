@@ -14,7 +14,6 @@ StandardError=tty
 TTYPath=/dev/tty1
 TTYReset=yes
 TimeoutStartSec=infinity
-# Interactive failures (no answer volume) keep the error on screen until the
-# user presses Enter; unattended runs power off at once for the harness.
+# Interactive errors remain visible until Enter. Unattended errors power off.
 ExecStopPost=/usr/bin/bash -c 'if [[ $$SERVICE_RESULT != success ]] && [[ -z $$(/usr/bin/blkid -L ENZIMOS_ANSWERS 2>/dev/null) ]]; then printf "\nInstallation failed; the reason is shown above. Press Enter to power off.\n"; read -r _ || true; fi'
 TimeoutStopSec=infinity

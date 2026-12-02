@@ -53,10 +53,7 @@ fn guid() -> Result<String> {
         &s[20..]
     ))
 }
-/// systemd-repart definitions for the reviewed layout. Every partition has its
-/// reviewed UUID, label, type and exact byte size, so repart's allocation (first
-/// partition at 1 MiB, then contiguous) reproduces the reviewed sectors; the
-/// readback still verifies that instead of assuming it.
+/// Produce contiguous partitions from the 1 MiB boundary for the reviewed plan.
 pub fn definitions(plan: &Value) -> Result<Vec<(String, String)>> {
     let rows = plan["partitions"]
         .as_array()

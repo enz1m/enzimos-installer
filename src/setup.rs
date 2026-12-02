@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Small native replacements for installer shell's embedded Python fragments.
+//! Helpers for bounded installer input and setup.
 use enzimos_platform::{Error, Result, files, json, require};
 use serde_json::Value;
 use std::path::Path;

@@ -449,7 +449,7 @@ impl Admitted {
         )
     }
     pub fn recheck(&self) -> Result<()> {
-        // A full check of every retained package from the last second stands.
+        // Reuse a full check for at most one second.
         if self.recent.fresh() {
             return Ok(());
         }

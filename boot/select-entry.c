@@ -46,8 +46,7 @@ static B secure_boot_disabled(SYSTEM *st) {
  U status=((GET)st->rt->fn[6])(L"SecureBoot",&global_guid,0,&size,&enabled);
  return status==ERROR(14) || (!status && size==sizeof(enabled) && enabled==0);
 }
-/* Read the actual default on this ESP, including changes made by offline recovery.
- * The graphical menu never caches a root/generation identity for kernel choices. */
+/* Read the ESP default on each invocation so offline recovery can change it. */
 static U choose_entry(SYSTEM *st,void *device,U mode,C *entry,U *length) {
  FS *fs=0;EFI_FILE *root=0,*file=0;U status=((PROTOCOL)st->bs->fn[16])(device,&fs_guid,(void**)&fs);
  if(status)return status;
@@ -115,7 +114,7 @@ U efi_main(void *self,SYSTEM *st) {
  C *recovery_variable=mode==3?L"EnzimosRecoveryConsole":L"EnzimosRecoveryUI";
  GET get=(GET)st->rt->fn[6]; SET set=(SET)st->rt->fn[8]; U size=0;
  status=get(L"LoaderEntryOneShot",&loader_guid,0,&size,0);
- /* A previously staged recovery wins; don't silently discard its one-shot. */
+ /* A staged recovery one-shot takes precedence over a menu selection. */
  if(status!=ERROR(14))return ERROR(15);
  status=choose_entry(st,im->device,mode,entry,&n);if(status)return status;
  B *device_path=0;status=((PROTOCOL)st->bs->fn[16])(im->device,&path_guid,(void**)&device_path);if(status)return status;

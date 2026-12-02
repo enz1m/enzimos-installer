@@ -75,8 +75,7 @@ pub fn install(context: &Received, media: &Admitted, configured: Value) -> Resul
             },
         )?;
     }
-    // The presets read their kernels from the ESP. The shared image skipped
-    // the package hook that would otherwise have populated those files.
+    // The shared image omits the package hook. Presets need the kernels on the ESP.
     for (flavor, kernel) in &kernels {
         kernel.pkgbase.recheck(&context.target)?;
         artifacts::copy(

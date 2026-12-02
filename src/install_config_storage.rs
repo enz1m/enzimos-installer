@@ -184,10 +184,7 @@ pub(crate) fn create(context: &Received, media: &Admitted) -> Result<Value> {
             "home",
             "set-config",
             "TIMELINE_CREATE=no",
-            // Home history (hourly, enzimos-home-history.timer): like Time
-            // Machine, a day of hourlies, two weeks of dailies, two months of
-            // weeklies, half a year of monthlies and one yearly. The history
-            // service also keeps 15% of the disk free by removing the oldest.
+            // The history service can prune old snapshots to keep 15% of the disk free.
             "TIMELINE_LIMIT_HOURLY=24",
             "TIMELINE_LIMIT_DAILY=14",
             "TIMELINE_LIMIT_WEEKLY=8",

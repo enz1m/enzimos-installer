@@ -350,7 +350,6 @@ fn native_replacements_are_exact_and_never_beside_their_arch_providers() {
             .is_none()
     );
 }
-// Application, device-service and icon packages must pass media admission.
 #[test]
 fn native_enzui_app_packages_are_admitted() {
     let mut body = manifest();

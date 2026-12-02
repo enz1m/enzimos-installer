@@ -414,12 +414,10 @@ mod tests {
         let mut wrong_origin = body.clone();
         wrong_origin["deployments"][calculator] = row(calculator, "flathub");
         changes.push(wrong_origin);
-        // Before any deployment: one app selected from both remotes.
         let mut both = body.clone();
         both["enzimos"] = inputs("enzimos", &[calculator, zen]);
         both["deployments"] = json!({});
         changes.push(both);
-        // A selected enzimOS app that did not deploy.
         let mut missing = body.clone();
         missing["deployments"] = json!({zen:row(zen, "flathub")});
         changes.push(missing);
