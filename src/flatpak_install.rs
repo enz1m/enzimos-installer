@@ -263,6 +263,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
         &mut body,
         "policy",
     )?;
+    // A disabled remote skips Flatpak's automatic metadata request at registration.
     let remote_path = format!("/{REMOTE}");
     tools.system(
         context,
@@ -271,6 +272,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
         &[
             "remote-add",
             "--system",
+            "--disable",
             "--if-not-exists",
             "--from",
             // flatpak 1.18 remote-add spells it with an underscore.
@@ -288,6 +290,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
         &[
             "remote-modify",
             "--system",
+            "--enable",
             "--collection-id=org.flathub.Stable",
             "--no-follow-redirect",
             "--no-authenticator-install",
@@ -306,6 +309,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
             &[
                 "remote-add",
                 "--system",
+                "--disable",
                 "--if-not-exists",
                 "--from",
                 "--no-follow_redirect",
@@ -322,6 +326,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
             &[
                 "remote-modify",
                 "--system",
+                "--enable",
                 &collection,
                 "--no-follow-redirect",
                 "--no-authenticator-install",
@@ -494,6 +499,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
                 &[
                     "remote-add",
                     "--user",
+                    "--disable",
                     "--if-not-exists",
                     "--from",
                     "--no-follow_redirect",
@@ -509,6 +515,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
                 &[
                     "remote-modify",
                     "--user",
+                    "--enable",
                     &collection,
                     "--no-follow-redirect",
                     "--no-authenticator-install",
