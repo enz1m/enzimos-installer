@@ -185,7 +185,7 @@ dependencies = [
 [[package]]
 name = "enzimos-platform"
 version = "0.2.1"
-source = "git+https://github.com/enz1m/enzimos-packages.git?rev=86b44fe0204b8f64ad0da7843fb04a7a67e22081#86b44fe0204b8f64ad0da7843fb04a7a67e22081"
+source = "git+https://github.com/enz1m/enzimos-packages.git?rev=e6049eb52faa0b79c6fed6e87128770b4162e196#e6049eb52faa0b79c6fed6e87128770b4162e196"
 dependencies = [
  "libc",
  "serde",
@@ -196,7 +196,7 @@ dependencies = [
 [[package]]
 name = "enzimos-policy"
 version = "0.2.1"
-source = "git+https://github.com/enz1m/enzimos-packages.git?rev=86b44fe0204b8f64ad0da7843fb04a7a67e22081#86b44fe0204b8f64ad0da7843fb04a7a67e22081"
+source = "git+https://github.com/enz1m/enzimos-packages.git?rev=e6049eb52faa0b79c6fed6e87128770b4162e196#e6049eb52faa0b79c6fed6e87128770b4162e196"
 dependencies = [
  "chrono",
  "enzimos-platform",
@@ -215,7 +215,7 @@ dependencies = [
 [[package]]
 name = "enzimos-system-backend"
 version = "0.2.1"
-source = "git+https://github.com/enz1m/enzimos-packages.git?rev=86b44fe0204b8f64ad0da7843fb04a7a67e22081#86b44fe0204b8f64ad0da7843fb04a7a67e22081"
+source = "git+https://github.com/enz1m/enzimos-packages.git?rev=e6049eb52faa0b79c6fed6e87128770b4162e196#e6049eb52faa0b79c6fed6e87128770b4162e196"
 dependencies = [
  "enzimos-platform",
  "enzimos-policy",
