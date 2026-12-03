@@ -46,38 +46,15 @@ static B secure_boot_disabled(SYSTEM *st) {
  U status=((GET)st->rt->fn[6])(L"SecureBoot",&global_guid,0,&size,&enabled);
  return status==ERROR(14) || (!status && size==sizeof(enabled) && enabled==0);
 }
-/* Read the ESP default on each invocation so offline recovery can change it. */
+static B entry_char(C c) {
+ return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c=='.';
+}
+/* Follow systemd-boot's persistent EFI default with the ESP configuration as fallback. */
 static U choose_entry(SYSTEM *st,void *device,U mode,C *entry,U *length) {
  FS *fs=0;EFI_FILE *root=0,*file=0;U status=((PROTOCOL)st->bs->fn[16])(device,&fs_guid,(void**)&fs);
  if(status)return status;
  status=((OPEN_VOLUME)fs->open)(fs,&root);if(status)return status;
- status=((OPEN_EFI_FILE)root->fn[0])(root,&file,L"\\loader\\loader.conf",1,0);if(status)goto done;
- U size=sizeof(config_bytes);status=((READ_EFI_FILE)file->fn[3])(file,&size,config_bytes);
- ((CLOSE_EFI_FILE)file->fn[1])(file);file=0;
- if(status)goto done;
- if(size>=sizeof(config_bytes)){status=ERROR(4);goto done;}
  U n=0,found=0;
- for(U start=0;start<size;) {
-  U end=start;while(end<size && config_bytes[end]!='\n')end++;
-  U i=start;while(i<end && (config_bytes[i]==' '||config_bytes[i]=='\t'))i++;
-  static B key[]="default";U j=0;while(j<7 && i+j<end && config_bytes[i+j]==key[j])j++;
-  if(j==7 && i+j<end && (config_bytes[i+j]==' '||config_bytes[i+j]=='\t')) {
-   if(found++){status=ERROR(2);goto done;}
-   i+=7;while(i<end && (config_bytes[i]==' '||config_bytes[i]=='\t'))i++;
-   for(;i<end && config_bytes[i]!=' ' && config_bytes[i]!='\t' && config_bytes[i]!='\r';i++) {
-    B c=config_bytes[i];if(n>=240 || !((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c=='.')){status=ERROR(2);goto done;}
-    entry[n++]=c;
-   }
-   while(i<end && (config_bytes[i]==' '||config_bytes[i]=='\t'||config_bytes[i]=='\r'))i++;
-   if(i!=end){status=ERROR(2);goto done;}
-  }
-  start=end+1;
- }
- if(found!=1){status=ERROR(2);goto done;}
- U base;
- if(suffix(entry,n,L"linux-lts.conf",14))base=n-14;
- else if(suffix(entry,n,L"linux.conf",10))base=n-10;
- else {status=ERROR(2);goto done;}
  /* The independent environment boots a split kernel and initrd from the ESP. */
  if(mode==2 && secure_boot_disabled(st)) {
   static C env[]=L"enzimos-recovery-env.conf";
@@ -88,6 +65,44 @@ static U choose_entry(SYSTEM *st,void *device,U mode,C *entry,U *length) {
    entry[n]=0;*length=n;goto done;
   }
  }
+ U bytes=241*sizeof(C);
+ GET get=(GET)st->rt->fn[6];
+ status=get(L"LoaderEntryDefault",&loader_guid,0,&bytes,entry);
+ if(!status) {
+  if(bytes<2*sizeof(C)||bytes>241*sizeof(C)||bytes%sizeof(C)){status=ERROR(2);goto done;}
+  n=bytes/sizeof(C)-1;
+  if(entry[n]){status=ERROR(2);goto done;}
+  for(U i=0;i<n;i++)if(!entry_char(entry[i])){status=ERROR(2);goto done;}
+  goto selected;
+ }
+ if(status!=ERROR(14))goto done;
+ status=((OPEN_EFI_FILE)root->fn[0])(root,&file,L"\\loader\\loader.conf",1,0);if(status)goto done;
+ U size=sizeof(config_bytes);status=((READ_EFI_FILE)file->fn[3])(file,&size,config_bytes);
+ ((CLOSE_EFI_FILE)file->fn[1])(file);file=0;
+ if(status)goto done;
+ if(size>=sizeof(config_bytes)){status=ERROR(4);goto done;}
+ for(U start=0;start<size;) {
+  U end=start;while(end<size && config_bytes[end]!='\n')end++;
+  U i=start;while(i<end && (config_bytes[i]==' '||config_bytes[i]=='\t'))i++;
+  static B key[]="default";U j=0;while(j<7 && i+j<end && config_bytes[i+j]==key[j])j++;
+  if(j==7 && i+j<end && (config_bytes[i+j]==' '||config_bytes[i+j]=='\t')) {
+   if(found++){status=ERROR(2);goto done;}
+   i+=7;while(i<end && (config_bytes[i]==' '||config_bytes[i]=='\t'))i++;
+   for(;i<end && config_bytes[i]!=' ' && config_bytes[i]!='\t' && config_bytes[i]!='\r';i++) {
+    B c=config_bytes[i];if(n>=240 || !entry_char(c)){status=ERROR(2);goto done;}
+    entry[n++]=c;
+   }
+   while(i<end && (config_bytes[i]==' '||config_bytes[i]=='\t'||config_bytes[i]=='\r'))i++;
+   if(i!=end){status=ERROR(2);goto done;}
+  }
+  start=end+1;
+ }
+ if(found!=1){status=ERROR(2);goto done;}
+ selected:;
+ U base;
+ if(suffix(entry,n,L"linux-lts.conf",14))base=n-14;
+ else if(suffix(entry,n,L"linux.conf",10))base=n-10;
+ else {status=ERROR(2);goto done;}
  if(mode<2) {
   C *tail=mode==1?L"linux-lts.conf":L"linux.conf";n=base;
   while(*tail)entry[n++]=*tail++;

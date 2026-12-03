@@ -6,6 +6,7 @@ static const char *text;
 static B recovery_present;
 static B secure_boot;
 static U secure_boot_status;
+static C *firmware_default;
 static EFI_FILE root,file;
 static FS fs;
 static U close_file(EFI_FILE *f) {(void)f;return 0;}
@@ -18,7 +19,15 @@ static U open_file(EFI_FILE *f,EFI_FILE **out,C *path,U mode,U attr) {
 static U open_volume(FS *f,EFI_FILE **out) {(void)f;*out=&root;return 0;}
 static U protocol(void *device,GUID *guid,void **out) {(void)device;assert(guid==&fs_guid);*out=&fs;return 0;}
 static U get_variable(C *name,GUID *guid,U32 *attr,U *n,void *out) {
- (void)attr;assert(guid==&global_guid && *n==1 && equal(name,L"SecureBoot",11));
+ (void)attr;
+ if(guid==&loader_guid) {
+  assert(equal(name,L"LoaderEntryDefault",32));
+  if(!firmware_default)return ERROR(14);
+  U len=0;while(firmware_default[len])len++;
+  U bytes=(len+1)*sizeof(C);assert(bytes<=*n);
+  memcpy(out,firmware_default,bytes);*n=bytes;return 0;
+ }
+ assert(guid==&global_guid && *n==1 && equal(name,L"SecureBoot",11));
  *(B *)out=secure_boot;
  return secure_boot_status;
 }
@@ -45,6 +54,12 @@ int main(void) {
  check(&st,"default linux.conf\n",2,L"enzimos-recovery-env.conf");
  secure_boot_status=0;
  recovery_present=0;
+ firmware_default=L"enzimos-live-root-linux.conf";
+ check(&st,"default older-linux.conf\n",1,L"enzimos-live-root-linux-lts.conf");
+ check(&st,"",0,L"enzimos-live-root-linux.conf");
+ firmware_default=L"../linux.conf";
+ check(&st,"default linux.conf\n",0,0);
+ firmware_default=0;
  check(&st,"default linux.conf\ndefault other-linux.conf\n",0,0);
  check(&st,"default ../linux.conf\n",0,0);
  check(&st,"default unknown.conf\n",0,0);
