@@ -14,13 +14,13 @@ pub fn install_and_finish(source: &Source) -> Result<Value> {
     run(source, true)
 }
 fn run(source: &Source, finish: bool) -> Result<Value> {
-    run_with_lock(source, finish, None, false)
+    run_with_lock(source, finish, None, false, false)
 }
 pub(crate) fn prepare_with_lock(
     source: &Source,
     lock: enzimos_platform::files::Lock,
 ) -> Result<Value> {
-    run_with_lock(source, false, Some(lock), false)
+    run_with_lock(source, false, Some(lock), false, false)
 }
 pub(crate) fn prepare_graphical(source: &Source) -> Result<Value> {
     prepare_fresh(source, false, true)
@@ -28,32 +28,28 @@ pub(crate) fn prepare_graphical(source: &Source) -> Result<Value> {
 pub(crate) fn prepare_fresh(source: &Source, finish: bool, graphical: bool) -> Result<Value> {
     source.recheck()?;
     let lock = enzimos_platform::files::Lock::acquire(Path::new(crate::install_session::LOCK), 0)?;
-    // A partial intent blocks reuse of the preparation area.
-    enzimos_policy::installer_mount_area::create(&lock)?;
-    source.recheck()?;
-    enzimos_policy::installer_mount_area::create_storage(&lock)?;
-    source.recheck()?;
-    enzimos_policy::installer_mount_area::create_target(&lock)?;
-    source.recheck()?;
-    run_with_lock(source, finish, Some(lock), graphical)
+    run_with_lock(source, finish, Some(lock), graphical, true)
 }
 pub(crate) fn finish_with_lock(
     source: &Source,
     lock: enzimos_platform::files::Lock,
 ) -> Result<Value> {
-    run_with_lock(source, true, Some(lock), false)
+    run_with_lock(source, true, Some(lock), false, false)
 }
 fn run_with_lock(
     source: &Source,
     finish: bool,
     lock: Option<enzimos_platform::files::Lock>,
     graphical: bool,
+    fresh: bool,
 ) -> Result<Value> {
     source.recheck()?;
-    // Boot preparation is explicit. Refuse missing/replaced private staging
-    // before media admission, journals or any disk write; never adopt an intent.
-    let storage_area = enzimos_policy::installer_mount_area::Area::observe_storage()?;
-    let target_area = enzimos_policy::installer_mount_area::Area::observe_target()?;
+    use enzimos_policy::installer_mount_area::Area;
+    let areas = if fresh {
+        None
+    } else {
+        Some((Area::observe_storage()?, Area::observe_target()?))
+    };
     require(
         source.answers.partition != Partition::Alongside
             || source.boot_security.receipt()?["firmware"]["uefi"] == true,
@@ -81,6 +77,18 @@ fn run_with_lock(
             .contains(&session.disk().number),
         "installation medium cannot be the target",
     )?;
+    let (storage_area, target_area) = if let Some(areas) = areas {
+        areas
+    } else {
+        match source.answers.partition {
+            Partition::Erase => crate::erase::check_target(source, &media, session.disk()),
+            Partition::Alongside => {
+                crate::alongside::check_target(source, &media, &session).map(|_| ())
+            }
+        }?;
+        session.prepare_areas(source)?;
+        (Area::observe_storage()?, Area::observe_target()?)
+    };
     let (erase_path, boot) = crate::erase::receipt_path(session.disk())?;
     let name = format!(
         "coordinator-{}",

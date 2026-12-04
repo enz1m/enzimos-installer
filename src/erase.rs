@@ -344,13 +344,11 @@ pub fn apply_admitted(source: &Source, media: &crate::media_packages::Admitted) 
     let session = crate::install_session::Session::open(source)?;
     apply_session(source, media, &session)
 }
-pub(crate) fn apply_session(
+pub(crate) fn check_target(
     source: &Source,
     media: &crate::media_packages::Admitted,
-    session: &crate::install_session::Session,
-) -> Result<Value> {
-    session.recheck(source)?;
-    media.recheck()?;
+    disk: &Disk,
+) -> Result<()> {
     require(
         source.answers.partition == Partition::Erase,
         "erase mode and explicit confirmation required",
@@ -359,13 +357,23 @@ pub(crate) fn apply_session(
         !source.answers.desktop || crate::media_plan::has_desktop(&media.manifest),
         "requested desktop payload absent before erase",
     )?;
-    let disk = session.disk();
     require(
         !media.media.physical_leaves().contains(&disk.number),
         "installation medium cannot be the erase target",
     )?;
     crate::install_capacity::check(disk.bytes, media, &source.answers)?;
     protect_storage_members(disk)?;
+    disk.idle().map(|_| ())
+}
+pub(crate) fn apply_session(
+    source: &Source,
+    media: &crate::media_packages::Admitted,
+    session: &crate::install_session::Session,
+) -> Result<Value> {
+    session.recheck(source)?;
+    media.recheck()?;
+    let disk = session.disk();
+    check_target(source, media, disk)?;
     let sector = disk.sector_size()?;
     let guids = [guid()?, guid()?, guid()?, guid()?];
     let plan = layout(disk.bytes, sector, disk.path.to_str().unwrap(), &guids)?;

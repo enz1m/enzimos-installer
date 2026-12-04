@@ -3,9 +3,4 @@
 set -euo pipefail
 [[ $# == 0 ]] || exit 2
 export PATH=/usr/bin LC_ALL=C
-# Retain a root-readable log while preserving separate streams for the frontend.
-log=/run/enzimos-install.log
-: > "$log"
-chmod 0644 "$log"
-/usr/lib/enzimos-installer/enzimos-installer-native install-ui-from-stdin \
-    2> >(tee -a "$log" >&2) | tee -a "$log"
+exec /usr/lib/enzimos-installer/enzimos-installer-native install-ui-from-stdin

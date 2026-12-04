@@ -87,11 +87,11 @@ fn take(values: &mut Values, key: &str, default: Option<&str>) -> Result<Zeroizi
 fn plain(values: &mut Values, key: &str, default: Option<&str>) -> Result<String> {
     Ok(take(values, key, default)?.to_string())
 }
-fn boolean(s: &str) -> Result<bool> {
-    match s {
+fn boolean(values: &mut Values, key: &str, default: &str) -> Result<bool> {
+    match take(values, key, Some(default))?.as_str() {
         "yes" => Ok(true),
         "no" => Ok(false),
-        _ => Err(Error("installer choice must be yes or no".into())),
+        _ => Err(Error(format!("{key} must be yes or no"))),
     }
 }
 pub fn ordinary_name(s: &str) -> bool {
@@ -175,8 +175,8 @@ impl Answers {
             !password.is_empty() && password.len() < 512,
             "administrator password size bound",
         )?;
-        let encrypted = boolean(&take(&mut values, "ENZIMOS_ENCRYPT", Some("yes"))?)?;
-        let secure_boot = boolean(&take(&mut values, "ENZIMOS_SECURE_BOOT", Some("no"))?)?;
+        let encrypted = boolean(&mut values, "ENZIMOS_ENCRYPT", "yes")?;
+        let secure_boot = boolean(&mut values, "ENZIMOS_SECURE_BOOT", "no")?;
         require(
             !secure_boot || encrypted,
             "Secure Boot requires disk encryption",
@@ -270,14 +270,14 @@ impl Answers {
             "none" => false,
             _ => return Err(Error("invalid desktop choice".into())),
         };
-        let flatpaks = boolean(&take(&mut values, "ENZIMOS_FLATPAKS", Some("yes"))?)?;
+        let flatpaks = boolean(&mut values, "ENZIMOS_FLATPAKS", "yes")?;
         let gpu = match take(&mut values, "ENZIMOS_GPU_DRIVER", Some("auto"))?.as_str() {
             "auto" => Gpu::Auto,
             "nvidia" => Gpu::Nvidia,
             "none" => Gpu::None,
             _ => return Err(Error("invalid GPU choice".into())),
         };
-        let verify_media = boolean(&take(&mut values, "ENZIMOS_VERIFY_MEDIA", Some("yes"))?)?;
+        let verify_media = boolean(&mut values, "ENZIMOS_VERIFY_MEDIA", "yes")?;
         require(values.is_empty(), "unconsumed installer answers")?;
         Ok(Self {
             disk,

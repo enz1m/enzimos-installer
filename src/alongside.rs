@@ -154,7 +154,7 @@ fn settle(source: &Source, session: &Session) -> Result<()> {
     session.recheck(source)?;
     session.disk().idle().map(|_| ())
 }
-pub(crate) fn apply(source: &Source, media: &Admitted, session: &Session) -> Result<Value> {
+pub(crate) fn check_target(source: &Source, media: &Admitted, session: &Session) -> Result<Value> {
     session.recheck(source)?;
     media.recheck()?;
     session.disk().idle()?;
@@ -186,10 +186,15 @@ pub(crate) fn apply(source: &Source, media: &Admitted, session: &Session) -> Res
         .checked_mul(number(&review["size"])?)
         .ok_or_else(|| Error("alongside geometry overflow".into()))?;
     crate::install_capacity::check(region_bytes, media, &source.answers)?;
+    Ok(review.clone())
+}
+
+pub(crate) fn apply(source: &Source, media: &Admitted, session: &Session) -> Result<Value> {
+    let review = check_target(source, media, session)?;
     let before = crate::partition::observe(session.disk().path.to_str().unwrap())?;
     let plan = allocation::alongside_plan(
         &before,
-        review,
+        &review,
         &session.disk().observation()?,
         &[random_guid()?, random_guid()?],
     )?;

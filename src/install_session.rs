@@ -94,6 +94,16 @@ impl Session {
         recheck_lock(&self.lock, &self.identity, self.mount)?;
         self.disk.recheck()
     }
+    pub(crate) fn prepare_areas(&self, source: &Source) -> Result<()> {
+        use enzimos_policy::installer_mount_area;
+        self.recheck(source)?;
+        installer_mount_area::create(&self.lock)?;
+        self.recheck(source)?;
+        installer_mount_area::create_storage(&self.lock)?;
+        self.recheck(source)?;
+        installer_mount_area::create_target(&self.lock)?;
+        self.recheck(source)
+    }
     pub(crate) fn disk(&self) -> &Disk {
         &self.disk
     }
