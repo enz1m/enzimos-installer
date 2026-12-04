@@ -8,6 +8,8 @@ use serde_json::{Value, json as value};
 use std::{collections::BTreeMap, fs::File, os::fd::AsRawFd, path::Path};
 const RECEIPT: &str = "configuration.json";
 const MAX: usize = 1024 * 1024;
+const AI_FIRST_BOOT: &str = "etc/enzimos/ai-components-first-boot.json";
+
 fn read(root: &File, name: &str) -> Result<String> {
     String::from_utf8(files::read_file(
         &files::open_relative(root, Path::new(name))?,
@@ -135,6 +137,20 @@ fn material_for(
             b"{\"schema\":1,\"source\":\"rolling\"}\n".to_vec(),
         );
     }
+    if let Some(units) =
+        files::optional_directory_relative(root, Path::new("usr/lib/systemd/system"), Some(0))?
+        && files::optional_relative(&units, Path::new("enzimos-ai-first-boot.timer"))?.is_some()
+    {
+        let packages: Vec<_> = enzimos_platform::ai_components::detect()
+            .into_iter()
+            .map(|component| component.package)
+            .collect();
+        if !packages.is_empty() {
+            result
+                .files
+                .insert(AI_FIRST_BOOT.into(), json::canonical(&value!(packages))?);
+        }
+    }
     result.files.insert(
         "etc/snap-pac.ini".into(),
         files::read_file(
@@ -253,7 +269,11 @@ pub fn validate(body: &Value, request: &Value, owner: &Value) -> Result<()> {
     ];
     if attachment {
         names.push("etc/tmpfiles.d/enzimos-backup-source.conf");
-        for path in ["etc/enzimos/updates.json", "etc/pacman.d/mirrorlist"] {
+        for path in [
+            "etc/enzimos/updates.json",
+            "etc/pacman.d/mirrorlist",
+            AI_FIRST_BOOT,
+        ] {
             if entries.contains_key(path) {
                 names.push(path);
             }
