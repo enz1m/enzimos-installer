@@ -22,6 +22,13 @@ pub(crate) fn progress(stage: Stage) -> Result<()> {
     output.flush()?;
     Ok(())
 }
+pub(crate) fn storage_write_started() -> Result<()> {
+    let mut output = io::stdout().lock();
+    writeln!(output, "ENZIMOS_INSTALL_STORAGE_STATE write-started")?;
+    output.flush()?;
+    Ok(())
+}
+
 pub fn validate_completion(result: &Value) -> Result<()> {
     require(
         result["schema"] == 1

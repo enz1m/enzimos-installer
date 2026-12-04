@@ -77,6 +77,15 @@ fn run_with_lock(
             .contains(&session.disk().number),
         "installation medium cannot be the target",
     )?;
+    let (erase_path, boot) = crate::erase::receipt_path(session.disk())?;
+    let name = format!(
+        "coordinator-{}",
+        erase_path.file_name().unwrap().to_str().unwrap()
+    );
+    let path = Path::new("/run/enzimos-install-native").join(name);
+    if graphical && path.try_exists()? {
+        crate::install_ui::storage_write_started()?;
+    }
     let (storage_area, target_area) = if let Some(areas) = areas {
         areas
     } else {
@@ -89,12 +98,6 @@ fn run_with_lock(
         session.prepare_areas(source)?;
         (Area::observe_storage()?, Area::observe_target()?)
     };
-    let (erase_path, boot) = crate::erase::receipt_path(session.disk())?;
-    let name = format!(
-        "coordinator-{}",
-        erase_path.file_name().unwrap().to_str().unwrap()
-    );
-    let path = Path::new("/run/enzimos-install-native").join(name);
     let initial = crate::install_coordinator_record::initial(
         &boot,
         &session.disk().observation()?,
@@ -110,6 +113,7 @@ fn run_with_lock(
     let mut store = crate::install_coordinator_record::Store::create(&path, initial)?;
     if graphical {
         crate::install_ui::progress(crate::install_ui::Stage::Disk)?;
+        crate::install_ui::storage_write_started()?;
     }
     let partitioned = match source.answers.partition {
         Partition::Erase => crate::erase::apply_session(source, &media, &session),
