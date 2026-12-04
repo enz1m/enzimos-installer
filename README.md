@@ -38,6 +38,9 @@ installed. Individual users can change those defaults in their own session.
 - [`boot/`](boot/) contains the boot entry selector, artwork and refresh units.
 - [`packaging/rust/`](packaging/rust/) contains the runtime package recipe and
   the `ui-install`, `ui-network` and `ui-partition` wrappers used by the frontend.
+  `ui-remote` starts and stops remote help over SSH on the live medium: a
+  temporary helper account with a random password, reachable only from the
+  local network.
 
 The live image needs the installer runtime package before it starts the
 graphical frontend.

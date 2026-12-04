@@ -41,6 +41,10 @@
     "packaging/rust/live/ui-install": {
       "target": "usr/lib/enzimos-installer/ui-install.sh",
       "mode": 493
+    },
+    "packaging/rust/live/ui-remote": {
+      "target": "usr/lib/enzimos-installer/ui-remote.sh",
+      "mode": 493
     }
   }
 }

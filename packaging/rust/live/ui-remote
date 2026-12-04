@@ -1,0 +1,78 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: MIT
+# Live medium only: let someone on the local network help over SSH. "ssh-on"
+# makes a helper account with a new random password and starts an SSH server
+# that admits it only from private and link-local addresses; "ssh-off" stops
+# the server and removes the account, so the password stops working. Nothing
+# here reaches the installed system.
+set -euo pipefail
+[[ $# == 1 && ( $1 == ssh-on || $1 == ssh-off ) ]] || exit 2
+export PATH=/usr/bin LC_ALL=C
+[[ -f /usr/lib/enzimos-installer/VERSION ]] || { echo 'Remote help is only available on the installation medium.' >&2; exit 1; }
+
+user=enzimos-help
+unit=enzimos-remote-ssh
+state=/run/enzimos-remote-ssh
+grant=/etc/sudoers.d/enzimos-remote-help
+
+stop() {
+    systemctl stop "$unit.service" 2>/dev/null || true
+    systemctl reset-failed "$unit.service" 2>/dev/null || true
+    if id -u "$user" >/dev/null 2>&1; then
+        pkill -KILL -u "$user" 2>/dev/null || true
+        userdel --force --remove "$user" 2>/dev/null || true
+    fi
+    rm -f -- "$grant"
+    if [[ -d $state ]]; then
+        rm -f -- "$state"/host_ed25519 "$state"/host_ed25519.pub "$state"/sshd_config "$state"/sudoers
+        rmdir -- "$state"
+    fi
+}
+
+if [[ $1 == ssh-off ]]; then
+    stop
+    printf '{"on":false}\n'
+    exit 0
+fi
+
+stop
+install -d -m 0700 "$state"
+ssh-keygen -q -t ed25519 -N '' -C '' -f "$state/host_ed25519"
+# Six characters without look-alikes, read out over the phone if needed.
+pool=$(tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' < <(head -c 1024 /dev/urandom))
+password=${pool:0:6}
+[[ ${#password} == 6 ]]
+useradd --create-home --shell /usr/bin/bash --comment 'Remote help' "$user"
+printf '%s:%s\n' "$user" "$password" | chpasswd
+printf '%s ALL=(ALL) ALL\n' "$user" >"$state/sudoers"
+visudo -cqf "$state/sudoers"
+install -m 0440 "$state/sudoers" "$grant"
+port=22
+if ss -Htln 'sport = :22' | grep -q .; then
+    port=2222
+fi
+allowed=""
+for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fd00::/8 fe80::/10; do
+    allowed+=" $user@$net"
+done
+cat >"$state/sshd_config" <<CONFIG
+Port $port
+HostKey $state/host_ed25519
+PidFile none
+UsePAM yes
+AuthenticationMethods password
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+PubkeyAuthentication no
+PermitRootLogin no
+AllowUsers$allowed
+X11Forwarding no
+AllowTcpForwarding no
+PrintMotd no
+Subsystem sftp internal-sftp
+CONFIG
+sshd -t -f "$state/sshd_config"
+systemd-run --quiet --unit="$unit" --collect -- /usr/bin/sshd -D -e -f "$state/sshd_config"
+fingerprint=$(ssh-keygen -l -f "$state/host_ed25519.pub" | cut -d' ' -f2)
+printf '{"on":true,"user":"%s","password":"%s","port":%d,"fingerprint":"%s"}\n' \
+    "$user" "$password" "$port" "$fingerprint"
