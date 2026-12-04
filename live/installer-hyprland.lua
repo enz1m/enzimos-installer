@@ -7,7 +7,7 @@ hl.env("HYPRCURSOR_SIZE", "24")
 hl.config({
     general = { gaps_in = 0, gaps_out = 0, border_size = 0 },
     decoration = {
-        rounding = 14,
+        rounding = 22,
         blur = { enabled = false },
         shadow = { enabled = true, range = 40, render_power = 3, color = "rgba(00000070)" },
     },
@@ -51,6 +51,6 @@ hl.on("hyprland.start", function()
         hl.window_rule({ name = "installer-window", match = { class = "^org[.]enzimos[.]Installer$" },
             float = true, center = true, size = string.format("%d %d", width, height), decorate = false })
     end
-    hl.exec_cmd("/usr/bin/enzui-wallpaper 15171c fill /usr/share/enzui/assets/wallpaper.png fade")
+    hl.exec_cmd("/usr/bin/enzui-wallpaper 15171c fill /usr/share/enzui/assets/wallpapers/enzimos-graphite-dark.webp fade")
     hl.exec_cmd("/usr/bin/enzimos-installer $ENZIMOS_INSTALLER_ARGS; \"${ENZUI_HYPR_CONTROL_BIN:-hyprctl}\" dispatch 'hl.dsp.exit()'")
 end)
