@@ -132,6 +132,33 @@ pub(crate) fn image_extras(
     }
     Ok(rows)
 }
+fn package_identity<'a>(row: &'a Value, legacy: &'a str) -> Result<&'a str> {
+    let Some(name) = row.get("package_name") else {
+        return Ok(legacy);
+    };
+    let current = match legacy {
+        "enzimos-native-policy" => "enzimos-native-policy-v2",
+        "enzimos-desktop-runtime" => "enzimos-desktop-runtime-v2",
+        "enzimos-recovery-env" => "enzimos-recovery-env-v2",
+        "enzimos-rust-packages" => "enzimos-rust-packages-v2",
+        _ => legacy,
+    };
+    name.as_str()
+        .filter(|name| *name == legacy || *name == current)
+        .ok_or_else(|| Error("native media package identity differs".into()))
+}
+
+fn package_receipt(row: &Value) -> Result<()> {
+    json::fields(
+        row,
+        if row.get("package_name").is_some() {
+            "release sha256 package_name"
+        } else {
+            "release sha256"
+        },
+    )
+}
+
 pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<Declared>> {
     require(
         manifest["development_artifact"] == true && manifest["release_authorized"] == false,
@@ -139,13 +166,13 @@ pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<
     )?;
     let mut rows = Vec::new();
     let policy = &manifest["native_policy"];
-    json::fields(policy, "release sha256")?;
+    package_receipt(policy)?;
     add(
         &mut rows,
         policy,
         members,
         "native-policy.pkg.tar.zst".into(),
-        "enzimos-native-policy".into(),
+        package_identity(policy, "enzimos-native-policy")?.into(),
         Some(release(policy, "0.1.0")?),
         128 * 1024 * 1024,
     )?;
@@ -160,14 +187,18 @@ pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<
         if row.is_null() {
             continue;
         }
-        json::fields(
-            row,
-            if key == "activity_service" {
-                "release sha256 package_name"
-            } else {
-                "release sha256"
-            },
-        )?;
+        if key == "recovery_env" {
+            package_receipt(row)?;
+        } else {
+            json::fields(
+                row,
+                if key == "activity_service" {
+                    "release sha256 package_name"
+                } else {
+                    "release sha256"
+                },
+            )?;
+        }
         require(
             key != "activity_service" || row["package_name"] == name,
             "activity payload identity declaration",
@@ -184,19 +215,19 @@ pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<
             row,
             members,
             format!("{filename}.pkg.tar.zst"),
-            name.into(),
+            package_identity(row, name)?.into(),
             Some(release(row, "0.1.0")?),
             max * 1024 * 1024,
         )?;
     }
     if let Some(row) = manifest.get("desktop_package") {
-        json::fields(row, "release sha256")?;
+        package_receipt(row)?;
         add(
             &mut rows,
             row,
             members,
             DESKTOP_FILE.into(),
-            DESKTOP_PACKAGE.into(),
+            package_identity(row, DESKTOP_PACKAGE)?.into(),
             Some(release(row, "0.1.0")?),
             512 * 1024 * 1024,
         )?;
@@ -328,7 +359,8 @@ pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<
                 row,
                 "package_name release version sha256 profile automatic_activation",
             )?;
-            let name = format!("enzimos-rust-{component}");
+            let legacy = format!("enzimos-rust-{component}");
+            let name = package_identity(row, &legacy)?;
             let version = match (component, row["version"].as_str()) {
                 (_, Some("0.2.0")) => "0.2.0",
                 ("installer" | "packages", Some("0.2.1")) => "0.2.1",
@@ -347,7 +379,7 @@ pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<
                 row,
                 members,
                 format!("rust-{component}.pkg.tar.zst"),
-                name,
+                name.into(),
                 Some(release(row, version)?),
                 128 * 1024 * 1024,
             )?;

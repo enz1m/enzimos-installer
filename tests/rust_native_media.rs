@@ -263,6 +263,24 @@ fn the_recovery_environment_is_one_declared_package() {
         &json!({"name":"enzimos-recovery-env","version":"0.1.0-1"}),
     )
     .unwrap();
+    body["recovery_env"]["package_name"] = json!("enzimos-recovery-env-v2");
+    let plan = native_media::plan(&body, &files).unwrap();
+    let row = plan
+        .iter()
+        .find(|row| row.name == "enzimos-recovery-env-v2")
+        .unwrap();
+    assert!(native_media::identity(
+        row,
+        &json!({"name":"enzimos-recovery-env","version":"0.1.0-1"}),
+    )
+    .is_err());
+    native_media::identity(
+        row,
+        &json!({"name":"enzimos-recovery-env-v2","version":"0.1.0-1"}),
+    )
+    .unwrap();
+    body["recovery_env"]["package_name"] = json!("foreign-package");
+    assert!(native_media::plan(&body, &files).is_err());
 }
 #[test]
 fn native_replacements_are_exact_and_never_beside_their_arch_providers() {
