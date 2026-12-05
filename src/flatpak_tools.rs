@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Fixed, retained target providers; network isolation exists only in children.
 use crate::{
-    flatpak_media::Prepared, install_boot_sources::Source, media_packages::Admitted,
+    flatpak_media::Prepared,
+    install_boot_sources::Source,
+    media_packages::Admitted,
     package_handoff::Received,
+    progress_watch::{self, Limits},
 };
 use enzimos_platform::{Error, Result, files, process, require};
 use std::{
@@ -12,6 +15,11 @@ use std::{
     },
     path::Path,
     time::{Duration, Instant},
+};
+/// App transactions run for hours on slow media; ten quiet minutes means stuck.
+const OFFLINE_LIMITS: Limits = Limits {
+    cap: Duration::from_secs(2 * 3600),
+    stall: Duration::from_secs(10 * 60),
 };
 pub(crate) struct Tools {
     flatpak: Source,
@@ -149,14 +157,21 @@ impl Tools {
         descriptors.extend_from_slice(extra);
         let install = arguments.first() == Some(&"install");
         let started = Instant::now();
-        let output = process::run_pinned_offline(
-            media.images.get("/usr/bin/chroot")?,
-            &args,
-            &[],
-            Duration::from_secs(900),
-            2 * 1024 * 1024,
-            &descriptors,
-        )?;
+        // Slow media stretch a healthy transaction, so it runs while the target
+        // fills or the command moves data, and stops only when both stand still.
+        let target = context.target.as_fd();
+        let probe =
+            || progress_watch::filesystem_used(target).wrapping_add(progress_watch::children_io());
+        let output = progress_watch::supervise(OFFLINE_LIMITS, &probe, |cap| {
+            process::run_pinned_offline(
+                media.images.get("/usr/bin/chroot")?,
+                &args,
+                &[],
+                cap,
+                2 * 1024 * 1024,
+                &descriptors,
+            )
+        })?;
         if install {
             eprintln!(
                 "Installer timing: Flatpak {} transaction {} ms",
