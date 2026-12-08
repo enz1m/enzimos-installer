@@ -48,6 +48,39 @@ impl Progress {
     }
 }
 
+/// Paces "still installing" lines from the bytes a long command has written,
+/// so a quiet transaction still shows that it is moving.
+pub(crate) struct Heartbeat {
+    started: Instant,
+    base: u64,
+    every: Duration,
+    next: std::sync::Mutex<Instant>,
+}
+
+impl Heartbeat {
+    pub(crate) fn new(started: Instant, base: u64, every: Duration) -> Self {
+        Self {
+            started,
+            base,
+            every,
+            next: std::sync::Mutex::new(started + every),
+        }
+    }
+    /// The line to print for a sample taken at `now`, at most once per interval.
+    pub(crate) fn line(&self, now: Instant, used: u64) -> Option<String> {
+        let mut next = self.next.lock().ok()?;
+        if now < *next {
+            return None;
+        }
+        *next = now + self.every;
+        Some(format!(
+            "    still installing: {} MB written after {} s",
+            used.saturating_sub(self.base) / 1_000_000,
+            now.saturating_duration_since(self.started).as_secs()
+        ))
+    }
+}
+
 /// Run `command` with `limits.cap` as its absolute deadline while sampling
 /// `probe`. When the sampled value stops changing for `limits.stall`, the
 /// command's own process group is stopped and a stall error is returned.
@@ -176,6 +209,20 @@ mod tests {
     use enzimos_platform::process;
     use std::sync::Mutex;
     use std::sync::atomic::AtomicU64;
+
+    #[test]
+    fn heartbeat_reports_written_bytes_once_per_interval() {
+        let start = Instant::now();
+        let beat = Heartbeat::new(start, 1_000_000, Duration::from_secs(15));
+        assert_eq!(beat.line(start + Duration::from_secs(5), 9_000_000), None);
+        assert_eq!(
+            beat.line(start + Duration::from_secs(15), 251_000_000)
+                .as_deref(),
+            Some("    still installing: 250 MB written after 15 s")
+        );
+        assert_eq!(beat.line(start + Duration::from_secs(20), 300_000_000), None);
+        assert!(beat.line(start + Duration::from_secs(31), 300_000_000).is_some());
+    }
 
     // Supervision stops any of this process's session-leading children, so
     // tests that start commands must not overlap.

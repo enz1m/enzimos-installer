@@ -160,8 +160,23 @@ impl Tools {
         // Slow media stretch a healthy transaction, so it runs while the target
         // fills or the command moves data, and stops only when both stand still.
         let target = context.target.as_fd();
-        let probe =
-            || progress_watch::filesystem_used(target).wrapping_add(progress_watch::children_io());
+        let heartbeat = install.then(|| {
+            progress_watch::Heartbeat::new(
+                started,
+                progress_watch::filesystem_used(target),
+                Duration::from_secs(15),
+            )
+        });
+        let probe = || {
+            let used = progress_watch::filesystem_used(target);
+            if let Some(line) = heartbeat
+                .as_ref()
+                .and_then(|beat| beat.line(Instant::now(), used))
+            {
+                eprintln!("{line}");
+            }
+            used.wrapping_add(progress_watch::children_io())
+        };
         let output = progress_watch::supervise(OFFLINE_LIMITS, &probe, |cap| {
             process::run_pinned_offline(
                 media.images.get("/usr/bin/chroot")?,

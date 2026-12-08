@@ -72,6 +72,7 @@ fn graphics(
             .keys()
             .map(|name| format!("runtime/{name}"))
             .collect::<Vec<_>>();
+        eprintln!("    adding graphics support for apps");
         let mut arguments = vec![
             "install",
             "--system",
@@ -266,6 +267,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
         &mut body,
         "policy",
     )?;
+    eprintln!("    adding the app sources");
     // A disabled remote skips Flatpak's automatic metadata request at registration.
     let remote_path = format!("/{REMOTE}");
     tools.system(
@@ -365,6 +367,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
         "system-remote",
     )?;
     if !prepared.apps.is_empty() {
+        eprintln!("    installing {} apps from Flathub", prepared.apps.len());
         let refs = prepared
             .apps
             .iter()
@@ -393,6 +396,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
         .map(|app| (app.clone(), Source::Flathub))
         .collect::<BTreeMap<_, _>>();
     if let Some(enzimos) = enzimos {
+        eprintln!("    installing {} enzimOS apps", enzimos.apps.len());
         // The enzimOS sideload includes its Flathub runtime dependencies.
         let refs = enzimos
             .apps
@@ -416,6 +420,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
             )?;
         }
     }
+    eprintln!("    checking the installed apps");
     let listing = tools.system(
         context,
         media,
@@ -485,6 +490,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
         "graphics",
     )?;
     if user_remote {
+        eprintln!("    setting up the Store");
         store.as_ref().unwrap().recheck(&context.target)?;
         for sideload in std::iter::once(&prepared).chain(enzimos) {
             let source = sideload.layout.source;
@@ -554,6 +560,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
         "user-remote",
     )?;
     if let Some(defaults) = flatpak_defaults::mimeapps(|app| expected.contains_key(app)) {
+        eprintln!("    setting default apps");
         publish(
             context,
             &mut held,
