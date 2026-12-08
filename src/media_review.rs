@@ -10,6 +10,7 @@ use std::{
 
 const DIRECTORY: &str = "/run/enzimos-live/media-review";
 const LIMIT: usize = 32768;
+const PROGRESS: &str = "progress";
 
 pub fn early() -> Result<()> {
     crate::setup::live()?;
@@ -32,12 +33,20 @@ fn verify_readonly(media: &Media, binding: &serde_json::Value) -> Result<u64> {
     let directory = files::ensure_directory(path, 0o700, 0)?;
     let lease = path.join("scan.lock");
     let started = Instant::now();
+    let mut relayed = String::new();
     let lock = loop {
         if let Some(lock) = files::Lock::try_acquire(&lease, 0)? {
             break lock;
         }
         if started.elapsed() >= Duration::from_secs(1800) {
             return media.verify_manifest();
+        }
+        // The check started at boot holds the lease; repeat its count for the caller.
+        if let Some(line) = relay(&directory)?
+            && line != relayed
+        {
+            eprintln!("{line}");
+            relayed = line;
         }
         std::thread::sleep(Duration::from_millis(200));
     };
@@ -54,11 +63,50 @@ fn verify_readonly(media: &Media, binding: &serde_json::Value) -> Result<u64> {
             return Ok(bytes);
         }
     }
-    let bytes = media.verify_manifest()?;
+    let bytes = media.verify_manifest_reporting(&mut |checked, count| {
+        // Progress is advisory: a failed write must not stop the check.
+        let _ = files::atomic_relative(
+            &directory,
+            Path::new(PROGRESS),
+            format!("{checked} {count}").as_bytes(),
+            0o600,
+            Some(0),
+            true,
+            64,
+        );
+    })?;
     if media.readonly_binding()?.as_ref() == Some(binding) {
         lock.recheck()?;
         let body = json::canonical(&value!({"binding": binding, "bytes": bytes}))?;
         files::atomic_relative(&directory, receipt, &body, 0o600, Some(0), true, LIMIT)?;
     }
     Ok(bytes)
+}
+
+/// The early check's latest count as the line it printed, if it has one.
+fn relay(directory: &std::fs::File) -> Result<Option<String>> {
+    let Some(file) = files::optional_relative(directory, Path::new(PROGRESS))? else {
+        return Ok(None);
+    };
+    let bytes = files::read_file(&file, 64, Some(0), true)?;
+    Ok(progress_line(&String::from_utf8_lossy(&bytes)))
+}
+
+fn progress_line(record: &str) -> Option<String> {
+    let (checked, count) = record.trim().split_once(' ')?;
+    let (checked, count) = (checked.parse::<u64>().ok()?, count.parse::<u64>().ok()?);
+    (checked <= count).then(|| format!("    checked {checked}/{count} files on the medium"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn relayed_progress_matches_the_direct_check_line() {
+        assert_eq!(
+            super::progress_line("41000 53548\n").as_deref(),
+            Some("    checked 41000/53548 files on the medium")
+        );
+        assert_eq!(super::progress_line("9 3"), None);
+        assert_eq!(super::progress_line("half"), None);
+    }
 }

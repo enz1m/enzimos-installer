@@ -190,12 +190,20 @@ impl Media {
         })))
     }
     pub fn verify_manifest(&self) -> Result<u64> {
+        self.verify_manifest_reporting(&mut |_, _| {})
+    }
+    /// Reports `(checked, total)` files alongside each progress line.
+    pub(crate) fn verify_manifest_reporting(
+        &self,
+        report: &mut dyn FnMut(usize, usize),
+    ) -> Result<u64> {
         self.recheck()?;
         let mut total = 0u64;
         let count = self.members.len();
         for (index, (path, digest)) in self.members.iter().enumerate() {
             if index > 0 && index % 100 == 0 {
                 eprintln!("    checked {index}/{count} files on the medium");
+                report(index, count);
             }
             let file = self.opened(path)?;
             let (bytes, actual) =
