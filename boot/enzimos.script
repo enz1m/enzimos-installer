@@ -14,7 +14,7 @@ track_image=Image("track.png");
 max_chips=24;
 
 lockup=Sprite(); track=Sprite(); fill=Sprite(); seek=Sprite();
-status=Sprite(); caps=Sprite(); caps_label=Sprite(); key_back=Sprite(); key_label=Sprite();
+hint=Sprite(); status=Sprite(); caps=Sprite(); caps_label=Sprite(); key_back=Sprite(); key_label=Sprite();
 for (i=0;i<9;i++) box[i]=Sprite();
 for (i=0;i<max_chips;i++) chip[i]=Sprite();
 
@@ -30,6 +30,12 @@ retry=0; kind="passphrase"; pin_refused=0;
 status_text=""; status_error=0; status_image=0; keymap="";
 check_start=0; crumble_start=-1; crumble_count=0; field_error=0;
 caps_known=1;
+# The startup menu stays hidden unless Space is held as the computer starts.
+# A restart is the moment to hold it; a boot still running after a minute
+# gets the same advice in case it never finishes. Shutdowns and offline
+# updates can take that long legitimately, so only a normal start counts.
+restarting=(Plymouth.GetMode()=="reboot"); starting=(Plymouth.GetMode()=="boot");
+boot_ticks=0; hint_image=0; hint_px=0;
 
 fun pick(tiers,count,size) {
     for (i=0;i<count;i++) if (tiers[i]>=size) return tiers[i];
@@ -88,6 +94,7 @@ fun layout() {
     small_px=Math.Int(u*0.016+0.5); prompt_px=Math.Int(u*0.0205+0.5);
     caps_image=load("caps-"+pick(small_tier,3,small_px)+".png").Scale(small_px,small_px);
     status_image=0; key_ready=0; caps_text=0; fill_px=-1; caps_on=-1; key_on=-1;
+    hint_image=0; hint_px=Math.Int(u*0.017+0.5);
 }
 layout();
 
@@ -168,6 +175,17 @@ fun crumble() {
     }
     if (done) {crumble_start=-1; place_chips(0,0);}
 }
+fun show_hint(on) {
+    if (!on) {hint.SetOpacity(0); return;}
+    if (hint_image==0) {
+        if (restarting) words="Hold Space while restarting to see startup options, including recovery";
+        else words="Still starting? Restart and hold Space for startup options, including recovery";
+        hint_image=text(words,hint_px,0.47,0.46,0.44);
+        hint.SetImage(hint_image);
+        hint.SetPosition(Math.Int((W-hint_image.GetWidth())/2),H-Math.Int(u*0.09)-hint_image.GetHeight(),2);
+    }
+    hint.SetOpacity(1);
+}
 fun hide_prompt() {
     status.SetOpacity(0); show_box(0); show_caps(0); show_keymap(0); place_chips(0,0);
 }
@@ -203,6 +221,8 @@ fun refresh() {
     if (mode=="checking" && tick-check_start>750) {mode="boot"; hide_prompt();}
     draw_bar(mode=="boot");
     lockup.SetOpacity(1);
+    if (mode=="boot") boot_ticks++;
+    show_hint(mode=="boot" && (restarting || (starting && boot_ticks>3000)));
     if (mode=="password" || mode=="checking") {
         # Reattach the static prompt now and then: a KMS modeset after the
         # first prompt can clear the scanout.
