@@ -11,7 +11,13 @@ use std::{
     },
     path::Path,
 };
-const SERVICES: [&str; 2] = ["enzui-center.service", "enzimos-activity.service"];
+const DEFAULT: &str = "default.target.wants";
+const READY: &str = "enzui-session-ready.target.wants";
+const SERVICES: [(&str, &str); 3] = [
+    ("enzui-center.service", DEFAULT),
+    ("enzimos-activity.service", DEFAULT),
+    ("enzui-microphone-cleanup.service", READY),
+];
 fn shape(directory: &File) -> Result<Value> {
     let m = directory.metadata()?;
     require(
@@ -69,7 +75,7 @@ fn child(parent: &File, name: &str) -> Result<File> {
 fn units(root: &File) -> Result<Value> {
     let source = files::directory_relative(root, Path::new("usr/lib/systemd/user"), Some(0))?;
     let mut units = serde_json::Map::new();
-    for name in SERVICES {
+    for (name, _) in SERVICES {
         if let Some(file) = files::optional_relative(&source, Path::new(name))? {
             units.insert(
                 name.into(),
@@ -105,13 +111,19 @@ pub(crate) fn create(context: &Received) -> Result<Value> {
         "new administrator home protection differs",
     )?;
     let mut directory = home;
-    for name in [".config", "systemd", "user", "default.target.wants"] {
+    for name in [".config", "systemd", "user"] {
         directory = child(&directory, name)?;
         context.recheck()?;
     }
-    for name in services.as_object().unwrap().keys() {
+    let default = child(&directory, DEFAULT)?;
+    let ready = child(&directory, READY)?;
+    for (name, target) in SERVICES {
+        if services.get(name).is_none() {
+            continue;
+        }
+        let directory = if target == DEFAULT { &default } else { &ready };
         context.recheck()?;
-        let name = std::ffi::CString::new(name.as_str()).unwrap();
+        let name = std::ffi::CString::new(name).unwrap();
         let target =
             std::ffi::CString::new(format!("/usr/lib/systemd/user/{}", name.to_str().unwrap()))
                 .unwrap();
@@ -154,13 +166,13 @@ pub(crate) fn create(context: &Received) -> Result<Value> {
         unsafe { libc::unlinkat(directory.as_raw_fd(), temporary.as_ptr(), 0) };
         result?;
     }
-    let result = value!({"username":username,"uid":1000,"gid":1000,"wants":shape(&directory)?,"units":services});
+    let result = value!({"username":username,"uid":1000,"gid":1000,"wants":shape(&default)?,"ready_wants":shape(&ready)?,"units":services});
     verify(&context.target, &result, username)?;
     context.recheck()?;
     Ok(result)
 }
 pub(crate) fn validate(body: &Value) -> Result<()> {
-    json::fields(body, "username uid gid wants units")?;
+    json::fields(body, "username uid gid wants ready_wants units")?;
     let username = body["username"]
         .as_str()
         .ok_or_else(|| Error("new user session identity missing".into()))?;
@@ -168,26 +180,16 @@ pub(crate) fn validate(body: &Value) -> Result<()> {
         crate::answers::ordinary_name(username) && body["uid"] == 1000 && body["gid"] == 1000,
         "new user session identity differs",
     )?;
-    json::fields(&body["wants"], "mount inode")?;
-    let a = body["wants"]["inode"]
-        .as_array()
-        .ok_or_else(|| Error("new user directory inode binding type".into()))?;
-    require(
-        a.len() == 5
-            && a.iter().all(Value::is_u64)
-            && a[0].as_u64().unwrap() > 0
-            && a[1].as_u64().unwrap() > 0
-            && a[2] == 1000
-            && a[3] == 1000
-            && a[4].as_u64() == Some(u64::from(libc::S_IFDIR | 0o700))
-            && body["wants"]["mount"].as_u64().is_some_and(|n| n > 0),
-        "new user service directory unique mount or inode binding",
-    )?;
+    validate_wants(&body["wants"])?;
+    validate_wants(&body["ready_wants"])?;
     let units = body["units"]
         .as_object()
         .ok_or_else(|| Error("new user service units missing".into()))?;
     require(
-        units.len() <= SERVICES.len() && units.keys().all(|n| SERVICES.contains(&n.as_str())),
+        units.len() <= SERVICES.len()
+            && units
+                .keys()
+                .all(|name| SERVICES.iter().any(|(service, _)| name == service)),
         "new user service outside closed registry",
     )?;
     for hash in units.values() {
@@ -198,29 +200,58 @@ pub(crate) fn validate(body: &Value) -> Result<()> {
     }
     Ok(())
 }
+fn validate_wants(wants: &Value) -> Result<()> {
+    json::fields(wants, "mount inode")?;
+    let a = wants["inode"]
+        .as_array()
+        .ok_or_else(|| Error("new user directory inode binding type".into()))?;
+    require(
+        a.len() == 5
+            && a.iter().all(Value::is_u64)
+            && a[0].as_u64().unwrap() > 0
+            && a[1].as_u64().unwrap() > 0
+            && a[2] == 1000
+            && a[3] == 1000
+            && a[4].as_u64() == Some(u64::from(libc::S_IFDIR | 0o700))
+            && wants["mount"].as_u64().is_some_and(|n| n > 0),
+        "new user service directory unique mount or inode binding",
+    )
+}
 pub(crate) fn verify(root: &File, body: &Value, username: &str) -> Result<()> {
     validate(body)?;
     require(
         body["username"] == username && body["units"] == units(root)?,
         "new user session differs from original administrator or reviewed units",
     )?;
-    let path = format!("home/{username}/.config/systemd/user/default.target.wants");
-    let directory = files::directory_relative(root, Path::new(&path), Some(1000))?;
-    require(
-        shape(&directory)? == body["wants"],
-        "new user service directory changed",
-    )?;
+    for (target, receipt) in [(DEFAULT, "wants"), (READY, "ready_wants")] {
+        let path = format!("home/{username}/.config/systemd/user/{target}");
+        let directory = files::directory_relative(root, Path::new(&path), Some(1000))?;
+        require(
+            shape(&directory)? == body[receipt],
+            "new user service directory changed",
+        )?;
+        let expected = SERVICES
+            .into_iter()
+            .filter_map(|(name, wants)| {
+                (wants == target && body["units"].get(name).is_some()).then_some(name)
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        verify_links(&directory, &expected)?;
+    }
+    Ok(())
+}
+
+fn verify_links(directory: &File, expected: &std::collections::BTreeSet<&str>) -> Result<()> {
     let mut found = std::collections::BTreeSet::new();
-    for name in files::directory_names(&directory, SERVICES.len())? {
+    for name in files::directory_names(directory, SERVICES.len())? {
         let name = name
             .into_string()
             .map_err(|_| Error("new user service link encoding".into()))?;
         require(
-            body["units"].get(&name).is_some() && found.insert(name.clone()),
+            expected.contains(name.as_str()) && found.insert(name.clone()),
             "new user service link outside admitted set",
         )?;
-        let entry =
-            enzimos_platform::directory_entry::Entry::observe(&directory, Path::new(&name))?;
+        let entry = enzimos_platform::directory_entry::Entry::observe(directory, Path::new(&name))?;
         let metadata = entry.metadata()?;
         require(
             metadata.file_type().is_symlink()
@@ -233,7 +264,7 @@ pub(crate) fn verify(root: &File, body: &Value, username: &str) -> Result<()> {
         entry.recheck()?;
     }
     require(
-        found.len() == body["units"].as_object().unwrap().len(),
+        found.len() == expected.len(),
         "new user service link is missing",
     )
 }

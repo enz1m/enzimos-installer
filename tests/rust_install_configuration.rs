@@ -118,7 +118,7 @@ fn expanded_configuration_receipts_bind_storage_sessions_and_private_network_ide
         "root_snapshots":{"subvolume":volume(".snapshots",257,"22222222-2222-4222-8222-222222222222"),"mount":2,"inode":[1,3,0,0,16872]},
         "home_snapshots":{"subvolume":volume("home/.snapshots",258,"33333333-3333-4333-8333-333333333333"),"mount":3,"inode":[1,4,0,0,16872]},
         "root_config_sha256":"a".repeat(64),"home_config_sha256":"b".repeat(64)});
-    body["sessions"] = json!({"username":"admin","uid":1000,"gid":1000,"wants":{"mount":4,"inode":[1,5,1000,1000,16832]},"units":{"enzimos-activity.service":"a".repeat(64)}});
+    body["sessions"] = json!({"username":"admin","uid":1000,"gid":1000,"wants":{"mount":4,"inode":[1,5,1000,1000,16832]},"ready_wants":{"mount":4,"inode":[1,6,1000,1000,16832]},"units":{"enzimos-activity.service":"a".repeat(64)}});
     body["network"] = json!({"unavailable":false,"files":{"enzimos-11111111-1111-4111-8111-111111111111.nmconnection":{"mount":5,"inode":[1,6,128,1,2,3,4,33152,0,0,1]}}});
     assert!(install_configuration::validate(&body, &request, &owner).is_err());
     body["steps"] = json!([
@@ -133,7 +133,7 @@ fn expanded_configuration_receipts_bind_storage_sessions_and_private_network_ide
         ),
         (
             "sessions",
-            json!({"username":"admin","uid":0,"gid":1000,"wants":body["sessions"]["wants"],"units":{}}),
+            json!({"username":"admin","uid":0,"gid":1000,"wants":body["sessions"]["wants"],"ready_wants":body["sessions"]["ready_wants"],"units":{}}),
         ),
     ] {
         let mut wrong = body.clone();
