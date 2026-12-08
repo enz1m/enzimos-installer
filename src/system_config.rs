@@ -331,7 +331,7 @@ pub fn render(
         console_options.push("console=tty0".into());
     }
     let console = console_options.join(" ");
-    let quiet = "zswap.enabled=0 quiet splash plymouth.ignore-serial-consoles loglevel=0 rd.systemd.show_status=false systemd.show_status=false rd.udev.log_level=0 udev.log_level=0 vt.global_cursor_default=0";
+    let quiet = "zswap.enabled=0 quiet splash plymouth.ignore-serial-consoles loglevel=0 rd.systemd.show_status=error systemd.show_status=error rd.udev.log_level=0 udev.log_level=0 vt.global_cursor_default=0";
     let mut root_options = format!("{root_args} rootflags=subvol={ROOT} rw lsm={LSM}");
     if !console.is_empty() {
         root_options.push(' ');
