@@ -5,6 +5,9 @@ use enzimos_platform::{Result, files, require};
 use std::path::Path;
 pub(crate) const NAME: &str = "etc/plymouth/plymouthd.conf";
 const MAX: usize = 65536;
+// The daemon settings the native theme needs. Device scale 1 lets the theme
+// size its tiered artwork in physical pixels instead of Plymouth upscaling it.
+const SETTINGS: [(&str, &str); 2] = [("Theme", "enzimos"), ("DeviceScale", "1")];
 
 pub(crate) fn render(input: &str) -> Result<String> {
     require(
@@ -15,7 +18,7 @@ pub(crate) fn render(input: &str) -> Result<String> {
     )?;
     let mut lines = input.lines().map(str::to_owned).collect::<Vec<_>>();
     let mut daemon = None;
-    let mut theme = None;
+    let mut found = [None; SETTINGS.len()];
     let mut in_daemon = false;
     let mut end = lines.len();
     for (i, line) in lines.iter().enumerate() {
@@ -45,26 +48,35 @@ pub(crate) fn render(input: &str) -> Result<String> {
                 .split_once('=')
                 .ok_or_else(|| enzimos_platform::Error("Plymouth assignment shape".into()))?;
             require(!key.trim().is_empty(), "Plymouth empty configuration key")?;
-            if in_daemon && key.trim() == "Theme" {
+            if let Some(slot) = SETTINGS
+                .iter()
+                .position(|(name, _)| in_daemon && key.trim() == *name)
+            {
                 require(
-                    theme.replace(i).is_none(),
-                    "duplicate Plymouth daemon theme",
+                    found[slot].replace(i).is_none(),
+                    "duplicate Plymouth daemon setting",
                 )?;
             }
         }
     }
-    if let Some(index) = theme {
-        // Preserve an already exact publication rather than replacing its inode.
-        if lines[index] != "Theme=enzimos" {
-            lines[index] = "Theme=enzimos".into();
+    let mut missing = Vec::new();
+    for ((name, value), index) in SETTINGS.iter().zip(found) {
+        let exact = format!("{name}={value}");
+        match index {
+            // Preserve an already exact publication rather than replacing its inode.
+            Some(index) if lines[index] != exact => lines[index] = exact,
+            Some(_) => {}
+            None => missing.push(exact),
         }
-    } else if daemon.is_some() {
-        lines.insert(end, "Theme=enzimos".into());
-    } else {
+    }
+    if daemon.is_some() {
+        lines.splice(end..end, missing);
+    } else if !missing.is_empty() {
         if lines.last().is_some_and(|line| !line.is_empty()) {
             lines.push(String::new());
         }
-        lines.extend(["[Daemon]".into(), "Theme=enzimos".into()]);
+        lines.push("[Daemon]".into());
+        lines.extend(missing);
     }
     let output = lines.join("\n") + "\n";
     require(
@@ -165,14 +177,16 @@ fn verify_initramfs_listing(output: &[u8]) -> Result<()> {
             "usr/lib/plymouth/script.so",
             "usr/share/plymouth/themes/enzimos/enzimos.plymouth",
             "usr/share/plymouth/themes/enzimos/enzimos.script",
-            "usr/share/plymouth/themes/enzimos/progress-center.png",
-            "usr/share/plymouth/themes/enzimos/password-box.png",
         ]
         .into_iter()
         .all(|path| {
             listing
                 .lines()
                 .any(|line| line.trim_start_matches("./") == path)
+        }) && listing.lines().any(|line| {
+            line.trim_start_matches("./")
+                .strip_prefix("usr/share/plymouth/themes/enzimos/")
+                .is_some_and(|name| !name.contains('/') && name.ends_with(".png"))
         }),
         "installed initramfs is missing the enzimOS Plymouth theme",
     )
@@ -186,10 +200,20 @@ mod tests {
 usr/lib/plymouth/script.so
 usr/share/plymouth/themes/enzimos/enzimos.plymouth
 usr/share/plymouth/themes/enzimos/enzimos.script
-usr/share/plymouth/themes/enzimos/progress-center.png
-usr/share/plymouth/themes/enzimos/password-box.png
+usr/share/plymouth/themes/enzimos/lockup-512.png
 ";
         assert!(verify_initramfs_listing(enzim).is_ok());
+        assert!(
+            verify_initramfs_listing(
+                b"etc/plymouth/plymouthd.conf
+usr/lib/plymouth/script.so
+usr/share/plymouth/themes/enzimos/enzimos.plymouth
+usr/share/plymouth/themes/enzimos/enzimos.script
+"
+            )
+            .is_err(),
+            "a theme without its artwork falls back to blank sprites"
+        );
         assert!(
             verify_initramfs_listing(
                 b"etc/plymouth/plymouthd.conf
@@ -202,19 +226,30 @@ usr/share/plymouth/themes/bgrt/bgrt.plymouth
 
     #[test]
     fn theme_selection_preserves_other_settings_and_refuses_ambiguous_daemon_configuration() {
-        let current = "[Daemon]\nTheme=enzimos\nShowDelay=0\n";
+        let current = "[Daemon]\nTheme=enzimos\nShowDelay=0\nDeviceScale=1\n";
         assert_eq!(render(current).unwrap(), current);
         assert_eq!(
-            render("# vendor\n[Daemon]\nTheme=old\nShowDelay=5\n[Other]\nTheme=keep\n").unwrap(),
-            "# vendor\n[Daemon]\nTheme=enzimos\nShowDelay=5\n[Other]\nTheme=keep\n"
+            render(
+                "# vendor\n[Daemon]\nTheme=old\nShowDelay=5\nDeviceScale=2\n[Other]\nTheme=keep\n"
+            )
+            .unwrap(),
+            "# vendor\n[Daemon]\nTheme=enzimos\nShowDelay=5\nDeviceScale=1\n[Other]\nTheme=keep\n"
         );
         assert_eq!(
             render("[Daemon]\nShowDelay=3\n[Other]\nX=y\n").unwrap(),
-            "[Daemon]\nShowDelay=3\nTheme=enzimos\n[Other]\nX=y\n"
+            "[Daemon]\nShowDelay=3\nTheme=enzimos\nDeviceScale=1\n[Other]\nX=y\n"
         );
-        assert_eq!(render("").unwrap(), "[Daemon]\nTheme=enzimos\n");
+        assert_eq!(
+            render("[Daemon]\nTheme=enzimos\n").unwrap(),
+            "[Daemon]\nTheme=enzimos\nDeviceScale=1\n"
+        );
+        assert_eq!(
+            render("").unwrap(),
+            "[Daemon]\nTheme=enzimos\nDeviceScale=1\n"
+        );
         for bad in [
             "[Daemon]\nTheme=a\nTheme=b\n",
+            "[Daemon]\nDeviceScale=1\nDeviceScale=2\n",
             "[Daemon]\n[Daemon]\n",
             "[Daemon\n",
             "[Daemon]\ninvalid\n",
