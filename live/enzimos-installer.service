@@ -7,6 +7,7 @@ After=systemd-udevd.service systemd-user-sessions.service
 OnFailure=poweroff.target
 [Service]
 Type=oneshot
+ExecStartPre=-/usr/bin/plymouth quit
 ExecStart=/usr/bin/bash /usr/lib/enzimos-installer/enzimos-install.sh
 StandardInput=tty
 StandardOutput=tty

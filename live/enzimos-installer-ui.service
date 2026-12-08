@@ -3,7 +3,7 @@
 [Unit]
 Description=enzimOS installer (graphical)
 Conflicts=getty@tty1.service
-After=systemd-user-sessions.service systemd-logind.service systemd-sysusers.service systemd-tmpfiles-setup.service
+After=plymouth-quit.service systemd-user-sessions.service systemd-logind.service systemd-sysusers.service systemd-tmpfiles-setup.service
 OnFailure=enzimos-installer.service
 StartLimitIntervalSec=120
 StartLimitBurst=4
@@ -11,9 +11,6 @@ StartLimitBurst=4
 User=enzimos-live
 PAMName=login
 TTYPath=/dev/tty1
-TTYReset=yes
-TTYVHangup=yes
-TTYVTDisallocate=yes
 StandardInput=tty-fail
 StandardOutput=journal
 StandardError=journal
