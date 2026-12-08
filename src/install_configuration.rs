@@ -139,7 +139,7 @@ fn material_for(
     }
     if let Some(units) =
         files::optional_directory_relative(root, Path::new("usr/lib/systemd/system"), Some(0))?
-        && files::optional_relative(&units, Path::new("enzimos-ai-first-boot.timer"))?.is_some()
+        && files::optional_relative(&units, Path::new("enzimos-ai-hardware-setup.service"))?.is_some()
     {
         let packages: Vec<_> = enzimos_platform::ai_components::detect()
             .into_iter()
