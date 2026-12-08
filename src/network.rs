@@ -119,10 +119,11 @@ pub fn wifi_profile(ap: &Value, password: &str, identity: &str) -> Result<String
         !ssid.is_empty() && ssid.len() <= 32,
         "Invalid network name.",
     )?;
-    // Escape semicolons so a numeric SSID is read as literal text.
+    let name = key_string(ssid)?;
+    // Escape semicolons so NetworkManager reads a numeric SSID as text.
     let ssid = key_string(&ssid.replace(';', r"\;"))?;
     let mut text = format!(
-        "[connection]\nid=enzimOS Wi-Fi\nuuid={identity}\ntype=wifi\nautoconnect=true\n\n[wifi]\nmode=infrastructure\nssid={ssid}\n"
+        "[connection]\nid={name}\nuuid={identity}\ntype=wifi\nautoconnect=true\n\n[wifi]\nmode=infrastructure\nssid={ssid}\n"
     );
     if secured {
         let key = if security.contains("WPA3") && !security.contains("WPA2") {
@@ -334,7 +335,7 @@ pub fn export_connected(target: &Path) -> Result<()> {
             }
             files::atomic(
                 &dest.join(format!("enzimos-{identity}.nmconnection")),
-                &body,
+                crate::install_config_network::with_default_zone(text).as_bytes(),
                 0o600,
                 Some(0),
                 false,

@@ -127,10 +127,11 @@ pub(crate) fn create(context: &Received, media: &Admitted) -> Result<Value> {
                 continue;
             }
             let filename = format!("enzimos-{uuid}.nmconnection");
+            let profile = with_default_zone(text);
             files::atomic_relative(
                 &destination,
                 Path::new(&filename),
-                &bytes,
+                profile.as_bytes(),
                 0o600,
                 Some(0),
                 false,
@@ -138,7 +139,7 @@ pub(crate) fn create(context: &Received, media: &Admitted) -> Result<Value> {
             )?;
             let written = files::open_relative(&destination, Path::new(&filename))?;
             require(
-                *crate::private_file::read(&written, 65536, 0)? == *bytes,
+                *crate::private_file::read(&written, 65536, 0)? == *profile.as_bytes(),
                 "private connection export readback differs",
             )?;
             files.insert(filename, shape(&written)?);
@@ -149,6 +150,38 @@ pub(crate) fn create(context: &Received, media: &Admitted) -> Result<Value> {
     context.recheck()?;
     media.recheck()?;
     Ok(result)
+}
+pub(crate) fn with_default_zone(text: &str) -> zeroize::Zeroizing<String> {
+    let mut profile = zeroize::Zeroizing::new(String::new());
+    let mut connection = false;
+    let mut zone = false;
+    for line in text.lines() {
+        let field = line.trim();
+        if field.starts_with('[') && field.ends_with(']') {
+            if connection && !zone {
+                profile.push_str("zone=enzimos-trusted\n");
+            }
+            connection = field == "[connection]";
+            zone = false;
+        }
+        let line = match field.split_once('=') {
+            Some((key, value)) if connection && key.trim() == "zone" => {
+                zone = true;
+                if value.trim().is_empty() {
+                    "zone=enzimos-trusted"
+                } else {
+                    line
+                }
+            }
+            _ => line,
+        };
+        profile.push_str(line);
+        profile.push('\n');
+    }
+    if connection && !zone {
+        profile.push_str("zone=enzimos-trusted\n");
+    }
+    profile
 }
 fn connection(text: &str) -> Result<Option<&str>> {
     require(
@@ -236,6 +269,21 @@ pub(crate) fn verify(root: &File, body: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exported_profile_defaults_to_trusted_and_preserves_explicit_zones() {
+        let profile = "[connection]\ntype=wifi\n[wifi]\nssid=Home\n";
+        assert_eq!(
+            &*with_default_zone(profile),
+            "[connection]\ntype=wifi\nzone=enzimos-trusted\n[wifi]\nssid=Home\n"
+        );
+        assert_eq!(
+            &*with_default_zone("[connection]\nzone=\n"),
+            "[connection]\nzone=enzimos-trusted\n"
+        );
+        let explicit = "[connection]\nzone=public\n[wifi]\nssid=Home\n";
+        assert_eq!(&*with_default_zone(explicit), explicit);
+    }
+
     #[test]
     fn private_profile_selection_rejects_duplicate_identity_without_returning_credentials() {
         let id = "11111111-1111-4111-8111-111111111111";
