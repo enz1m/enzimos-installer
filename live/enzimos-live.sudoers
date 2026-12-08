@@ -2,3 +2,4 @@
 # Live medium only: the installer UI's user may run the installer helpers, remote help and power controls.
 Defaults:enzimos-live !lecture, env_reset
 enzimos-live ALL=(root) NOPASSWD: /usr/lib/enzimos-installer/ui-install.sh, /usr/lib/enzimos-installer/ui-network.sh "", /usr/lib/enzimos-installer/ui-partition.sh /dev/*, /usr/lib/enzimos-installer/ui-remote.sh ssh-on, /usr/lib/enzimos-installer/ui-remote.sh ssh-off, /usr/bin/systemctl --no-block reboot, /usr/bin/systemctl --no-block poweroff, /usr/bin/plymouth quit
+enzimos-live ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block --no-wall reboot, /usr/bin/systemctl --no-block --no-wall poweroff
