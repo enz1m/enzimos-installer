@@ -3,7 +3,8 @@
 [Unit]
 Description=enzimOS installer (graphical)
 Conflicts=getty@tty1.service
-After=plymouth-quit.service systemd-user-sessions.service systemd-logind.service systemd-sysusers.service systemd-tmpfiles-setup.service
+Wants=enzimos-drm-handoff.service
+After=plymouth-quit.service systemd-user-sessions.service systemd-logind.service systemd-sysusers.service systemd-tmpfiles-setup.service enzimos-drm-handoff.service
 OnFailure=enzimos-installer.service
 StartLimitIntervalSec=120
 StartLimitBurst=4
