@@ -190,34 +190,60 @@ impl Media {
         })))
     }
     pub fn verify_manifest(&self) -> Result<u64> {
-        self.verify_manifest_reporting(&mut |_, _| {})
+        self.verify_manifest_reporting(&mut |_| {})
     }
-    /// Reports `(checked, total)` files alongside each progress line.
+    /// Reports each progress line's counts as the check reads the medium.
     pub(crate) fn verify_manifest_reporting(
         &self,
-        report: &mut dyn FnMut(usize, usize),
+        report: &mut dyn FnMut(Progress),
     ) -> Result<u64> {
         self.recheck()?;
-        let mut total = 0u64;
-        let count = self.members.len();
+        // The system image is most of the medium, so progress follows bytes read.
+        let mut sizes = Vec::with_capacity(self.members.len());
+        for path in self.members.keys() {
+            sizes.push(self.opened(path)?.metadata()?.len());
+        }
+        let mut progress = Progress {
+            files: 0,
+            count: self.members.len(),
+            bytes: 0,
+            total: sizes
+                .iter()
+                .fold(0u64, |sum, size| sum.saturating_add(*size)),
+        };
+        let mut reported = 0u64;
+        let mut emit = |progress: Progress| {
+            eprintln!("    {}", progress.line());
+            report(progress);
+        };
+        let mut checked = 0u64;
         for (index, (path, digest)) in self.members.iter().enumerate() {
             if index > 0 && index % 100 == 0 {
-                eprintln!("    checked {index}/{count} files on the medium");
-                report(index, count);
+                progress.files = index;
+                progress.bytes = checked;
+                reported = checked;
+                emit(progress);
             }
             let file = self.opened(path)?;
-            let (bytes, actual) =
-                stream_copy::hash_borrowed(&file, 16 * 1024u64 * 1024 * 1024, Some(0))?;
-            total = total
+            let (bytes, actual) = hash_reporting(&file, 16 * 1024u64 * 1024 * 1024, &mut |read| {
+                let bytes = checked.saturating_add(read);
+                if bytes.saturating_sub(reported) >= REPORT_BYTES {
+                    progress.files = index;
+                    progress.bytes = bytes.min(progress.total);
+                    reported = bytes;
+                    emit(progress);
+                }
+            })?;
+            checked = checked
                 .checked_add(bytes)
                 .ok_or_else(|| Error("installation media byte overflow".into()))?;
             require(
-                total <= 256 * 1024u64 * 1024 * 1024 && actual == *digest,
+                checked <= 256 * 1024u64 * 1024 * 1024 && actual == *digest,
                 "installation media manifest digest or total byte bound",
             )?;
         }
         self.recheck()?;
-        Ok(total)
+        Ok(checked)
     }
     pub fn physical_leaves(&self) -> &std::collections::BTreeSet<topology::Device> {
         &self.graph.leaves
@@ -284,4 +310,62 @@ pub fn repository_member(repo: &File, relative: &str) -> Result<File> {
         "regular repository member required",
     )?;
     Ok(file)
+}
+
+/// Bytes read between progress lines inside a large member.
+const REPORT_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Counts reported while the manifest check reads the medium.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Progress {
+    pub(crate) files: usize,
+    pub(crate) count: usize,
+    pub(crate) bytes: u64,
+    pub(crate) total: u64,
+}
+
+impl Progress {
+    /// The detail line the installer reads; the file count stays its prefix.
+    pub(crate) fn line(self) -> String {
+        format!(
+            "checked {}/{} files, {}/{} bytes on the medium",
+            self.files, self.count, self.bytes, self.total
+        )
+    }
+}
+
+/// [`stream_copy::hash_borrowed`] with the same descriptor checks, reporting
+/// the bytes read so far after each chunk.
+fn hash_reporting(file: &File, max: u64, read: &mut dyn FnMut(u64)) -> Result<(u64, String)> {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::FileExt;
+    let before = file.metadata()?;
+    require(
+        before.is_file()
+            && before.nlink() == 1
+            && before.len() <= max
+            && before.uid() == 0
+            && before.mode() & 0o022 == 0,
+        "unsafe borrowed manifest file",
+    )?;
+    let mut sum = Sha256::new();
+    let mut offset = 0u64;
+    let mut buffer = vec![0; 4 * 1024 * 1024];
+    loop {
+        let count = file.read_at(&mut buffer, offset)?;
+        if count == 0 {
+            break;
+        }
+        offset = offset
+            .checked_add(count as u64)
+            .ok_or_else(|| Error("manifest hash byte overflow".into()))?;
+        require(offset <= before.len(), "manifest file grew")?;
+        sum.update(&buffer[..count]);
+        read(offset);
+    }
+    require(
+        offset == before.len() && files::identity(&before) == files::identity(&file.metadata()?),
+        "manifest file changed while hashing",
+    )?;
+    Ok((offset, format!("{:x}", sum.finalize())))
 }

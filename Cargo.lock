@@ -177,6 +177,7 @@ dependencies = [
  "enzimos-system-backend",
  "libc",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "zeroize",
