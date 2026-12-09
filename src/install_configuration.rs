@@ -67,6 +67,7 @@ fn material_for(
         c["luks_uuid"].as_str(),
         &cmdline,
     )?;
+    crate::install_display_handoff::add(&mut result.root_options, Path::new("/sys/class/drm"));
     if let Some(policy) = source.boot_security.pcr_boot_option() {
         let luks = json::string(&c["luks_uuid"])?;
         let previous = format!("rd.luks.options={luks}=discard");
