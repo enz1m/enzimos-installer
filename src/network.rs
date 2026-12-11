@@ -84,7 +84,25 @@ pub fn state() -> Result<Value> {
         ))
     });
     aps.truncate(64);
-    Ok(value!({"devices":devices,"wifi":aps,"radio":nm(&["radio","wifi"])? == "enabled"}))
+    Ok(value!({
+        "devices": devices,
+        "wifi": aps,
+        "radio": nm(&["radio", "wifi"])? == "enabled",
+        "wifi_driver_after_setup": wifi_driver_after_setup(Path::new("/sys/bus/pci/devices")),
+    }))
+}
+/// Whether a Broadcom Wi-Fi chip has no kernel driver. Its driver is downloaded after
+/// setup, so the installer suggests Ethernet or USB tethering for the first connection.
+fn wifi_driver_after_setup(devices: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(devices) else {
+        return false;
+    };
+    entries.filter_map(std::result::Result::ok).take(4096).any(|entry| {
+        let field = |name: &str| std::fs::read_to_string(entry.path().join(name)).unwrap_or_default();
+        field("vendor").trim() == "0x14e4"
+            && field("class").trim().starts_with("0x0280")
+            && std::fs::symlink_metadata(entry.path().join("driver")).is_err()
+    })
 }
 fn key_string(value: &str) -> Result<String> {
     require(
@@ -354,4 +372,27 @@ fn valid_uuid(s: &str) -> bool {
                 c.is_ascii_hexdigit()
             }
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_unclaimed_broadcom_wifi_chip_needs_its_driver_after_setup() {
+        let root = tempfile::tempdir().unwrap();
+        let chip = root.path().join("0000:02:00.0");
+        std::fs::create_dir_all(&chip).unwrap();
+        std::fs::write(chip.join("vendor"), "0x14e4\n").unwrap();
+        std::fs::write(chip.join("class"), "0x028000\n").unwrap();
+        assert!(wifi_driver_after_setup(root.path()));
+        std::os::unix::fs::symlink("../../bus/pci/drivers/brcmfmac", chip.join("driver")).unwrap();
+        assert!(!wifi_driver_after_setup(root.path()));
+        let ethernet = root.path().join("0000:03:00.0");
+        std::fs::create_dir_all(&ethernet).unwrap();
+        std::fs::write(ethernet.join("vendor"), "0x14e4\n").unwrap();
+        std::fs::write(ethernet.join("class"), "0x020000\n").unwrap();
+        assert!(!wifi_driver_after_setup(root.path()));
+        assert!(!wifi_driver_after_setup(&root.path().join("missing")));
+    }
 }
