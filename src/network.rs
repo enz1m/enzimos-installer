@@ -91,8 +91,9 @@ pub fn state() -> Result<Value> {
         "wifi_driver_after_setup": wifi_driver_after_setup(Path::new("/sys/bus/pci/devices")),
     }))
 }
-/// Whether a Broadcom Wi-Fi chip has no kernel driver. Its driver is downloaded after
-/// setup, so the installer suggests Ethernet or USB tethering for the first connection.
+/// Whether a Broadcom Wi-Fi chip has no network interface. The `bcma` and `ssb` bus drivers
+/// bind most of these chips without providing one. Its driver is downloaded after setup, so
+/// the installer suggests Ethernet or USB tethering for the first connection.
 fn wifi_driver_after_setup(devices: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(devices) else {
         return false;
@@ -101,8 +102,18 @@ fn wifi_driver_after_setup(devices: &Path) -> bool {
         let field = |name: &str| std::fs::read_to_string(entry.path().join(name)).unwrap_or_default();
         field("vendor").trim() == "0x14e4"
             && field("class").trim().starts_with("0x0280")
-            && std::fs::symlink_metadata(entry.path().join("driver")).is_err()
+            && !has_network(&entry.path())
     })
+}
+/// Whether a network interface sits on the device or on a bus core one level beneath it.
+fn has_network(device: &Path) -> bool {
+    device.join("net").is_dir()
+        || std::fs::read_dir(device).is_ok_and(|entries| {
+            entries
+                .filter_map(std::result::Result::ok)
+                .take(256)
+                .any(|entry| entry.path().join("net").is_dir())
+        })
 }
 fn key_string(value: &str) -> Result<String> {
     require(
@@ -379,14 +390,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_an_unclaimed_broadcom_wifi_chip_needs_its_driver_after_setup() {
+    fn only_a_broadcom_wifi_chip_without_an_interface_needs_its_driver_after_setup() {
         let root = tempfile::tempdir().unwrap();
         let chip = root.path().join("0000:02:00.0");
         std::fs::create_dir_all(&chip).unwrap();
         std::fs::write(chip.join("vendor"), "0x14e4\n").unwrap();
         std::fs::write(chip.join("class"), "0x028000\n").unwrap();
         assert!(wifi_driver_after_setup(root.path()));
-        std::os::unix::fs::symlink("../../bus/pci/drivers/brcmfmac", chip.join("driver")).unwrap();
+        // bcma binds the chip without a Wi-Fi driver for its core.
+        std::os::unix::fs::symlink("../../bus/pci/drivers/bcma-pci-bridge", chip.join("driver"))
+            .unwrap();
+        std::fs::create_dir_all(chip.join("bcma0:1")).unwrap();
+        assert!(wifi_driver_after_setup(root.path()));
+        std::fs::create_dir_all(chip.join("bcma0:1/net/wlan0")).unwrap();
         assert!(!wifi_driver_after_setup(root.path()));
         let ethernet = root.path().join("0000:03:00.0");
         std::fs::create_dir_all(&ethernet).unwrap();
