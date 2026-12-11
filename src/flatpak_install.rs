@@ -64,7 +64,12 @@ fn graphics(
                 installed.insert(gl::installed(&listing)?)
             }
         };
-        let selected = gl::select(runtimes, &offered, &chosen.keys().cloned().collect());
+        let selected = gl::select(
+            runtimes,
+            &offered,
+            &chosen.keys().cloned().collect(),
+            gl::intel_gpu(),
+        );
         if selected.is_empty() {
             continue;
         }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Exact Mesa GL refs for offline installs, where Flatpak can skip related refs.
+//! Exact Mesa GL and Intel VA-API refs for offline installs, where Flatpak can
+//! skip related refs.
 use crate::{flatpak_media::Prepared, media_source::Media};
 use enzimos_platform::{Error, Result, files, json, require};
 use enzimos_policy::{
@@ -14,6 +15,9 @@ use std::{
 
 const PLATFORM: &str = "org.freedesktop.Platform";
 const GL: &str = "org.freedesktop.Platform.GL.default";
+/// Flatpak fetches it as a related ref of the Platform only on Intel GPUs.
+const VAAPI_INTEL: &str = "org.freedesktop.Platform.VAAPI.Intel";
+const EXTENSIONS: [&str; 2] = [GL, VAAPI_INTEL];
 /// create-usb mirrors Flathub refs under Flathub's collection in either repository.
 const MIRROR: &str = "repo/refs/mirrors/org.flathub.Stable/runtime/";
 pub(crate) const LISTING: [&str; 4] = [
@@ -32,9 +36,18 @@ pub(crate) fn branch(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 pub(crate) fn reference(name: &str) -> Option<&str> {
-    name.strip_prefix(GL)?
+    EXTENSIONS
+        .iter()
+        .find_map(|extension| name.strip_prefix(extension))?
         .strip_prefix("/x86_64/")
         .filter(|b| branch(b))
+}
+/// The condition Flatpak's `have-intel-gpu` checks before it fetches or keeps
+/// the Intel VA-API drivers.
+pub(crate) fn intel_gpu() -> bool {
+    ["/sys/module/i915", "/sys/module/xe"]
+        .iter()
+        .any(|module| std::path::Path::new(module).exists())
 }
 pub(crate) fn link(gl_ref: &str) -> String {
     format!("var/lib/flatpak/runtime/{gl_ref}/active")
@@ -81,30 +94,35 @@ pub(crate) fn installed(bytes: &[u8]) -> Result<BTreeMap<String, Installed>> {
     }
     Ok(rows)
 }
-/// GL extension branches with their commits in one medium's sideload repository.
-/// The medium's closed manifest names exactly the repository's files.
+/// Graphics extension refs, `name/x86_64/branch`, with their commits in one
+/// medium's sideload repository. The medium's closed manifest names exactly the
+/// repository's files.
 pub(crate) fn offered(media: &Media, prepared: &Prepared) -> Result<BTreeMap<String, String>> {
-    let prefix = format!("{}/{MIRROR}{GL}/x86_64/", prepared.layout.directory);
     let mut offered = BTreeMap::new();
-    for name in media.members.keys().filter(|n| n.starts_with(&prefix)) {
-        let leaf = name.strip_prefix(&prefix).unwrap_or_default();
-        require(branch(leaf), "sideload graphics ref name")?;
-        let bytes = media.read(name, 4096)?;
-        let commit = std::str::from_utf8(&bytes)
-            .map_err(|_| Error("sideload graphics ref encoding".into()))?
-            .trim_end_matches('\n');
-        enzimos_policy::identity::sha(commit)?;
-        offered.insert(leaf.to_owned(), commit.to_owned());
+    for extension in EXTENSIONS {
+        let prefix = format!("{}/{MIRROR}{extension}/x86_64/", prepared.layout.directory);
+        for name in media.members.keys().filter(|n| n.starts_with(&prefix)) {
+            let leaf = name.strip_prefix(&prefix).unwrap_or_default();
+            require(branch(leaf), "sideload graphics ref name")?;
+            let bytes = media.read(name, 4096)?;
+            let commit = std::str::from_utf8(&bytes)
+                .map_err(|_| Error("sideload graphics ref encoding".into()))?
+                .trim_end_matches('\n');
+            enzimos_policy::identity::sha(commit)?;
+            offered.insert(format!("{extension}/x86_64/{leaf}"), commit.to_owned());
+        }
     }
     Ok(offered)
 }
-/// The GL extensions, `name -> commit`, this sideload adds for the Flathub
-/// Platform runtimes now installed. Extensions already installed or already
-/// chosen from an earlier sideload are left alone.
+/// The graphics extensions, `name -> commit`, this sideload adds for the
+/// Flathub Platform runtimes now installed: both Mesa GL flavours, and the
+/// Intel VA-API drivers on an Intel GPU. Extensions already installed or
+/// already chosen from an earlier sideload are left alone.
 pub(crate) fn select(
     installed: &BTreeMap<String, Installed>,
     offered: &BTreeMap<String, String>,
     chosen: &BTreeSet<String>,
+    intel_gpu: bool,
 ) -> BTreeMap<String, String> {
     let mut selected = BTreeMap::new();
     for (name, row) in installed {
@@ -117,13 +135,19 @@ pub(crate) fn select(
         if row.origin != Source::Flathub.name() {
             continue;
         }
-        for wanted in [platform.to_owned(), format!("{platform}-extra")] {
-            let gl = format!("{GL}/x86_64/{wanted}");
-            if let Some(commit) = offered.get(&wanted)
-                && !installed.contains_key(&gl)
-                && !chosen.contains(&gl)
+        let mut wanted = vec![
+            format!("{GL}/x86_64/{platform}"),
+            format!("{GL}/x86_64/{platform}-extra"),
+        ];
+        if intel_gpu {
+            wanted.push(format!("{VAAPI_INTEL}/x86_64/{platform}"));
+        }
+        for extension in wanted {
+            if let Some(commit) = offered.get(&extension)
+                && !installed.contains_key(&extension)
+                && !chosen.contains(&extension)
             {
-                selected.insert(gl, commit.clone());
+                selected.insert(extension, commit.clone());
             }
         }
     }
@@ -217,7 +241,7 @@ mod tests {
     fn offer(branches: &[&str]) -> BTreeMap<String, String> {
         branches
             .iter()
-            .map(|b| ((*b).to_owned(), "0123456789ab".repeat(5) + "cdef"))
+            .map(|b| (format!("{GL}/x86_64/{b}"), "0123456789ab".repeat(5) + "cdef"))
             .collect()
     }
     #[test]
@@ -229,7 +253,7 @@ mod tests {
             ("org.gnome.Platform", "51", "flathub"),
         ]))
         .unwrap();
-        let flathub = select(&installed, &offer(&["24.08", "25.08"]), &BTreeSet::new());
+        let flathub = select(&installed, &offer(&["24.08", "25.08"]), &BTreeSet::new(), true);
         assert_eq!(
             flathub.keys().collect::<Vec<_>>(),
             [&format!("{GL}/x86_64/25.08")]
@@ -238,6 +262,7 @@ mod tests {
             &installed,
             &offer(&["25.08", "26.08", "26.08-extra"]),
             &flathub.keys().cloned().collect(),
+            false,
         );
         assert_eq!(
             ours.keys().cloned().collect::<Vec<_>>(),
@@ -246,7 +271,41 @@ mod tests {
                 format!("{GL}/x86_64/26.08-extra")
             ]
         );
-        assert!(select(&installed, &BTreeMap::new(), &BTreeSet::new()).is_empty());
+        assert!(select(&installed, &BTreeMap::new(), &BTreeSet::new(), true).is_empty());
+    }
+    #[test]
+    fn selects_the_intel_video_drivers_only_on_an_intel_gpu() {
+        let installed = installed(&listing(&[(PLATFORM, "26.08", "flathub")])).unwrap();
+        let mut offered = offer(&["26.08", "26.08-extra"]);
+        offered.insert(
+            format!("{VAAPI_INTEL}/x86_64/26.08"),
+            "0123456789ab".repeat(5) + "cdef",
+        );
+        offered.insert(
+            format!("{VAAPI_INTEL}/x86_64/25.08"),
+            "0123456789ab".repeat(5) + "cdef",
+        );
+        assert_eq!(
+            select(&installed, &offered, &BTreeSet::new(), true)
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>(),
+            [
+                format!("{GL}/x86_64/26.08"),
+                format!("{GL}/x86_64/26.08-extra"),
+                format!("{VAAPI_INTEL}/x86_64/26.08"),
+            ]
+        );
+        assert_eq!(
+            select(&installed, &offered, &BTreeSet::new(), false)
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>(),
+            [
+                format!("{GL}/x86_64/26.08"),
+                format!("{GL}/x86_64/26.08-extra"),
+            ]
+        );
     }
     #[test]
     fn leaves_installed_and_foreign_runtimes_alone() {
@@ -260,6 +319,7 @@ mod tests {
             &installed,
             &offer(&["26.08", "26.08-extra", "27.08"]),
             &BTreeSet::new(),
+            true,
         );
         assert_eq!(
             selected.keys().cloned().collect::<Vec<_>>(),
@@ -300,11 +360,16 @@ mod tests {
             reference(&format!("{GL}/x86_64/26.08-extra")),
             Some("26.08-extra")
         );
+        assert_eq!(
+            reference(&format!("{VAAPI_INTEL}/x86_64/26.08")),
+            Some("26.08")
+        );
         for name in [
             format!("{GL}/x86_64/"),
             format!("{GL}/aarch64/26.08"),
             format!("{GL}/x86_64/.."),
             format!("{PLATFORM}/x86_64/26.08"),
+            format!("{PLATFORM}.VAAPI.nvidia/x86_64/26.08"),
         ] {
             assert_eq!(reference(&name), None, "{name}");
         }
