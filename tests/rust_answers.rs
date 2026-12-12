@@ -171,3 +171,40 @@ fn native_answer_review_cli_never_returns_passwords() {
             .contains("fixture")
     );
 }
+
+#[test]
+fn encrypted_installs_keep_the_initial_keyboard_and_layout_switch() {
+    for (console, xkb, layouts) in [
+        ("ru", "ru", "us,ru"),
+        ("ua", "ua", "us,ua"),
+        ("hu", "hu", "hu"),
+        ("uk", "gb", "gb"),
+    ] {
+        let answers = answer(&format!(
+            "{BASE}ENZIMOS_KEYMAP={console}\nENZIMOS_XKB_LAYOUT={xkb}\n"
+        ))
+        .unwrap();
+        let result = config::render(
+            &answers,
+            "11111111-1111-4111-8111-111111111111",
+            "A123-B456",
+            Some("22222222-2222-4222-8222-222222222222"),
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            result.files["etc/vconsole.conf"],
+            format!("KEYMAP={console}\n").as_bytes()
+        );
+        let keyboard =
+            std::str::from_utf8(&result.files["etc/X11/xorg.conf.d/00-keyboard.conf"]).unwrap();
+        assert!(
+            keyboard.contains(&format!("Option \"XkbLayout\" \"{layouts}\"")),
+            "{keyboard}"
+        );
+        assert_eq!(
+            keyboard.contains("Option \"XkbOptions\" \"grp:alt_shift_toggle\""),
+            layouts.contains(',')
+        );
+    }
+}

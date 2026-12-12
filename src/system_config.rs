@@ -262,10 +262,15 @@ pub fn render(
     );
     add("etc/locale.conf", format!("LANG={}\n", answers.locale));
     add("etc/vconsole.conf", format!("KEYMAP={}\n", answers.keymap));
+    // Match the installer’s Latin-first pair for account names and passwords.
+    let (prefix, options) = match answers.xkb_layout.as_str() {
+        "ru" | "ua" => ("us,", "    Option \"XkbOptions\" \"grp:alt_shift_toggle\"\n"),
+        _ => ("", ""),
+    };
     add(
         "etc/X11/xorg.conf.d/00-keyboard.conf",
         format!(
-            "Section \"InputClass\"\n    Identifier \"system-keyboard\"\n    MatchIsKeyboard \"on\"\n    Option \"XkbLayout\" \"{}\"\nEndSection\n",
+            "Section \"InputClass\"\n    Identifier \"system-keyboard\"\n    MatchIsKeyboard \"on\"\n    Option \"XkbLayout\" \"{prefix}{}\"\n{options}EndSection\n",
             answers.xkb_layout
         ),
     );
