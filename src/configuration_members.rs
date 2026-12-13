@@ -116,7 +116,7 @@ pub(crate) fn verify(root: &File, body: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{os::unix::fs::PermissionsExt, path::PathBuf};
+    use std::os::unix::fs::PermissionsExt;
     #[test]
     #[allow(unsafe_code, reason = "Linux syscall ABI (geteuid).")]
     fn identical_bytes_and_link_targets_do_not_adopt_replacement_inodes() {
