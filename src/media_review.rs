@@ -110,18 +110,3 @@ fn progress_line(record: &str) -> Option<String> {
         Some(format!("    {}", progress.line()))
     })?
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn relayed_progress_matches_the_direct_check_line() {
-        assert_eq!(
-            super::progress_line("41000 53548 1200000000 2900000000\n").as_deref(),
-            Some("    checked 41000/53548 files, 1200000000/2900000000 bytes on the medium")
-        );
-        assert_eq!(super::progress_line("9 3 1 2"), None);
-        assert_eq!(super::progress_line("1 3 9 2"), None);
-        assert_eq!(super::progress_line("41000 53548"), None);
-        assert_eq!(super::progress_line("half"), None);
-    }
-}

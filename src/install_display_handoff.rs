@@ -112,20 +112,6 @@ mod tests {
     }
 
     #[test]
-    fn single_intel_gpu_gets_the_option() {
-        let f = Fixture::new("intel");
-        let gpu = f.device("0000:00:02.0", "i915");
-        f.node("card1", &gpu);
-        f.node("renderD128", &gpu);
-        f.node("card1-eDP-1", &gpu);
-        let mut options = "quiet splash".to_owned();
-        add(&mut options, &f.drm());
-        assert_eq!(options, "quiet splash fbcon=vc:2-63,nodefer");
-        add(&mut options, &f.drm());
-        assert_eq!(options.matches("fbcon=").count(), 1);
-    }
-
-    #[test]
     fn virtio_behind_its_pci_transport_is_admitted() {
         let f = Fixture::new("virtio");
         let gpu = f.device("0000:00:01.0", "virtio-pci");

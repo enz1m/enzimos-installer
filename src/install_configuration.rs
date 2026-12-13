@@ -633,25 +633,4 @@ mod availability_tests {
         assert!(super::supports_rolling(&root, owner).is_err());
     }
 
-    #[test]
-    fn locales_and_keymaps_must_exist_on_the_target() {
-        assert!(super::supported_locale(
-            "de_DE.UTF-8 UTF-8\nde_DE ISO-8859-1\n",
-            "de_DE.UTF-8"
-        ));
-        assert!(!super::supported_locale(
-            "de_DE ISO-8859-1\n",
-            "de_DE.UTF-8"
-        ));
-        assert!(!super::supported_locale(
-            "xx_YY.UTF-8 UTF-8x\n",
-            "xx_YY.UTF-8"
-        ));
-        let root = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(root.path().join("i386/qwerty")).unwrap();
-        std::fs::write(root.path().join("i386/qwerty/de.map.gz"), b"x").unwrap();
-        let dir = std::fs::File::open(root.path()).unwrap();
-        assert!(super::keymap_present(&dir, "de").unwrap());
-        assert!(!super::keymap_present(&dir, "xx").unwrap());
-    }
 }

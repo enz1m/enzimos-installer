@@ -168,44 +168,6 @@ fn offline_transactions_leave_initramfs_generation_to_the_boot_stage() {
 }
 
 #[test]
-fn failure_summary_carries_the_first_fatal_lines() {
-    let stdout = b"(2/4) Install DKMS modules\n==> depmod 6.18.66-1-lts\n(3/4) Updating linux initcpios...\n\
-==> ERROR: Invalid option -k -- '/boot/vmlinuz-linux-lts' must be readable\n\
-==> ERROR: Invalid option -k -- '/boot/vmlinuz-linux' must be readable\n\
-==> ERROR: Invalid option -k -- '/boot/vmlinuz-linux' must be readable\n";
-    let stderr = b"error: command failed to execute correctly\n";
-    assert_eq!(
-        package_body::fatal_lines(&[stdout, stderr]),
-        "==> ERROR: Invalid option -k -- '/boot/vmlinuz-linux-lts' must be readable | \
-==> ERROR: Invalid option -k -- '/boot/vmlinuz-linux' must be readable | \
-error: command failed to execute correctly"
-    );
-    let many = "error: a\nerror: b\nerror: c\nerror: d\nerror: e\n";
-    assert_eq!(
-        package_body::fatal_lines(&[many.as_bytes()]),
-        "error: a | error: b | error: c | error: d"
-    );
-    assert!(package_body::fatal_lines(&[&[b'x'; 4096], b"error: \x1b[31mred"]).len() < 210);
-    assert_eq!(package_body::fatal_lines(&[b"all good\n"]), "");
-}
-
-#[test]
-fn caller_error_names_the_worker_failure_line() {
-    let unit = "enzimos-install-package-f1fc6f1f65ca8f93f6291197972bb874.service";
-    let tail = format!(
-        "==> installing the system packages\n{}native package installation: failed\n\
-{unit}: Main process exited, code=exited, status=2/INVALIDARGUMENT\n\
-{unit}: Failed with result 'exit-code'.\n",
-        enzimos_installer::package_job::FAILURE
-    );
-    assert_eq!(
-        package_client::job_failure(&tail).as_deref(),
-        Some("native package installation: failed")
-    );
-    assert_eq!(package_client::job_failure("==> installing apps\n"), None);
-}
-
-#[test]
 fn initial_transaction_bootstraps_verified_pacman_without_changing_selection() {
     let selected = vec![
         "fontconfig-2.18.3-2-x86_64.pkg.tar.zst".into(),

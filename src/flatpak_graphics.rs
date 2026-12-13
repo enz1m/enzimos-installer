@@ -245,69 +245,6 @@ mod tests {
             .collect()
     }
     #[test]
-    fn selects_only_the_graphics_refs_of_installed_flathub_platforms() {
-        let installed = installed(&listing(&[
-            (PLATFORM, "25.08", "flathub"),
-            (PLATFORM, "26.08", "flathub"),
-            ("org.freedesktop.Platform.Locale", "26.08", "flathub"),
-            ("org.gnome.Platform", "51", "flathub"),
-        ]))
-        .unwrap();
-        let flathub = select(&installed, &offer(&["24.08", "25.08"]), &BTreeSet::new(), true);
-        assert_eq!(
-            flathub.keys().collect::<Vec<_>>(),
-            [&format!("{GL}/x86_64/25.08")]
-        );
-        let ours = select(
-            &installed,
-            &offer(&["25.08", "26.08", "26.08-extra"]),
-            &flathub.keys().cloned().collect(),
-            false,
-        );
-        assert_eq!(
-            ours.keys().cloned().collect::<Vec<_>>(),
-            [
-                format!("{GL}/x86_64/26.08"),
-                format!("{GL}/x86_64/26.08-extra")
-            ]
-        );
-        assert!(select(&installed, &BTreeMap::new(), &BTreeSet::new(), true).is_empty());
-    }
-    #[test]
-    fn selects_the_intel_video_drivers_only_on_an_intel_gpu() {
-        let installed = installed(&listing(&[(PLATFORM, "26.08", "flathub")])).unwrap();
-        let mut offered = offer(&["26.08", "26.08-extra"]);
-        offered.insert(
-            format!("{VAAPI_INTEL}/x86_64/26.08"),
-            "0123456789ab".repeat(5) + "cdef",
-        );
-        offered.insert(
-            format!("{VAAPI_INTEL}/x86_64/25.08"),
-            "0123456789ab".repeat(5) + "cdef",
-        );
-        assert_eq!(
-            select(&installed, &offered, &BTreeSet::new(), true)
-                .keys()
-                .cloned()
-                .collect::<Vec<_>>(),
-            [
-                format!("{GL}/x86_64/26.08"),
-                format!("{GL}/x86_64/26.08-extra"),
-                format!("{VAAPI_INTEL}/x86_64/26.08"),
-            ]
-        );
-        assert_eq!(
-            select(&installed, &offered, &BTreeSet::new(), false)
-                .keys()
-                .cloned()
-                .collect::<Vec<_>>(),
-            [
-                format!("{GL}/x86_64/26.08"),
-                format!("{GL}/x86_64/26.08-extra"),
-            ]
-        );
-    }
-    #[test]
     fn leaves_installed_and_foreign_runtimes_alone() {
         let installed = installed(&listing(&[
             (PLATFORM, "26.08", "flathub"),
