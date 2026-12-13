@@ -173,7 +173,7 @@ fn development_media_requires_a_review_record_and_declared_native_package_digest
     assert!(media_plan::manifest(&foreign_top_level, &members, now).is_err());
     // enzimOS apps run on Flathub's runtime: their source needs Flathub's beside it.
     let mut fleet = original.clone();
-    fleet["enzimos_flatpaks"] = json!(["org.enzimos.Calculator"]);
+    fleet["enzimos_flatpaks"] = json!(["org.enzimos.Calculator", "org.enzimos.Passwords"]);
     assert!(media_plan::manifest(&fleet, &members, now).is_err());
     let mut runtime_members = members.clone();
     for path in [
