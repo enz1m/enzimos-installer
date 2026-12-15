@@ -12,11 +12,11 @@ use std::{
     path::Path,
 };
 const DEFAULT: &str = "default.target.wants";
-const READY: &str = "enzui-session-ready.target.wants";
+const READY: &str = "enzimos-session-ready.target.wants";
 const SERVICES: [(&str, &str); 3] = [
     ("enzui-center.service", DEFAULT),
     ("enzimos-activity.service", DEFAULT),
-    ("enzui-microphone-cleanup.service", READY),
+    ("enzimos-microphone-cleanup.service", READY),
 ];
 fn shape(directory: &File) -> Result<Value> {
     let m = directory.metadata()?;

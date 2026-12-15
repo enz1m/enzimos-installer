@@ -4,11 +4,11 @@
 export XDG_SESSION_TYPE=wayland WINIT_UNIX_BACKEND=wayland
 export ENZIMOS_INSTALLER_ARGS="${ENZIMOS_INSTALLER_ARGS:-}"
 build=/usr/lib/enzui/compositor/hyprland-current-build
-compositor=$build/enz-hyprland
-control=$build/hyprctl/enz-hyprctl
+compositor=$build/enzimos-hyprland
+control=$build/hyprctl/enzimos-hyprctl
 if [ ! -x "$compositor" ] && [ ! -x "$control" ]; then
-    compositor=/usr/bin/Hyprland
-    control=/usr/bin/hyprctl
+    compositor=/usr/bin/enzimos-hyprland
+    control=/usr/bin/enzimos-hyprctl
 fi
 export ENZUI_HYPR_CONTROL_BIN="$control"
 # Under systemd (the live medium) the compositor logs to the journal; otherwise to a file.

@@ -235,7 +235,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
     for (program, args) in [
         (
             "/usr/bin/systemd-tmpfiles",
-            vec!["--create", "/usr/lib/tmpfiles.d/enzui-greeter.conf"],
+            vec!["--create", "/usr/lib/tmpfiles.d/enzimos-greeter.conf"],
         ),
         ("/usr/bin/cupsd", vec!["-t"]),
         ("/usr/bin/firewall-offline-cmd", vec!["--check-config"]),

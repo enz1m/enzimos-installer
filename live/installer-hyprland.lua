@@ -20,7 +20,7 @@ hl.config({
     },
     ecosystem = { no_update_news = true, no_donation_nag = true },
 })
-hl.layer_rule({ name = "installer-wallpaper", match = { namespace = "^enzui-wallpaper$" }, no_anim = true })
+hl.layer_rule({ name = "installer-wallpaper", match = { namespace = "^enzimos-wallpaper$" }, no_anim = true })
 hl.window_rule({
     name = "installer-window", match = { class = "^org[.]enzimos[.]Installer$" },
     float = true, center = true, size = "1080 740", decorate = false,
@@ -51,6 +51,6 @@ hl.on("hyprland.start", function()
         hl.window_rule({ name = "installer-window", match = { class = "^org[.]enzimos[.]Installer$" },
             float = true, center = true, size = string.format("%d %d", width, height), decorate = false })
     end
-    hl.exec_cmd("/usr/bin/enzui-wallpaper 15171c fill /usr/share/enzui/assets/wallpapers/enzimos-graphite-dark.webp fade")
+    hl.exec_cmd("/usr/bin/enzimos-wallpaper 15171c fill /usr/share/enzui/assets/wallpapers/enzimos-graphite-dark.webp fade")
     hl.exec_cmd("/usr/bin/enzimos-installer-ui $ENZIMOS_INSTALLER_ARGS; \"${ENZUI_HYPR_CONTROL_BIN:-hyprctl}\" dispatch 'hl.dsp.exit()'")
 end)
