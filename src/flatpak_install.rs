@@ -21,7 +21,7 @@ pub(crate) const RECORD: &str = "flatpaks.json";
 pub(crate) const STORE_LIMIT: u64 = 128 * 1024 * 1024;
 pub(crate) const REMOTE: &str = "usr/share/enzimos/flathub.flatpakrepo";
 pub(crate) const APPS: &str = "usr/share/enzimos/default-flatpaks.txt";
-pub(crate) const ENZIMOS_REMOTE: &str = "usr/share/enzimos/enzimos.flatpakrepo";
+pub(crate) const ENZIMOS_REMOTE: &str = "usr/share/enzimos/enzim.flatpakrepo";
 pub(crate) const ENZIMOS_APPS: &str = "usr/share/enzimos/enzimos-flatpaks.txt";
 pub(crate) fn fresh(root: &File, path: &str) -> Result<()> {
     crate::media_manifest::relative(path)?;
@@ -324,7 +324,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
                 "--from",
                 "--no-follow_redirect",
                 "--no-authenticator-install",
-                "enzimos",
+                Source::Enzimos.name(),
                 &remote_path,
             ],
             &[],
@@ -340,7 +340,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
                 &collection,
                 "--no-follow-redirect",
                 "--no-authenticator-install",
-                "enzimos",
+                Source::Enzimos.name(),
             ],
             &[],
         )?;
@@ -414,7 +414,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
             "--noninteractive",
             "--sideload-repo",
             "@fd-dir:2",
-            "enzimos",
+            Source::Enzimos.name(),
         ];
         arguments.extend(refs.iter().map(String::as_str));
         tools.system(context, media, enzimos, &arguments, &[enzimos.repo.as_fd()])?;

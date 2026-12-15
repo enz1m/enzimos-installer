@@ -75,7 +75,7 @@ pub(crate) fn installed(bytes: &[u8]) -> Result<BTreeMap<String, Installed>> {
                 && app_id(fields[0])
                 && fields[1] == "x86_64"
                 && branch(fields[2])
-                && matches!(fields[3], "flathub" | "enzimos")
+                && matches!(fields[3], "flathub" | "enzim")
                 && (12..=64).contains(&fields[4].len())
                 && fields[4]
                     .bytes()
@@ -249,7 +249,7 @@ mod tests {
         let installed = installed(&listing(&[
             (PLATFORM, "26.08", "flathub"),
             (GL, "26.08", "flathub"),
-            (PLATFORM, "27.08", "enzimos"),
+            (PLATFORM, "27.08", "enzim"),
         ]))
         .unwrap();
         let selected = select(
@@ -273,7 +273,7 @@ mod tests {
         confirm(&good, &chosen).unwrap();
         for rows in [
             listing(&[]),
-            listing(&[(GL, "26.08", "enzimos")]),
+            listing(&[(GL, "26.08", "enzim")]),
             b"org.freedesktop.Platform.GL.default\tx86_64\t26.08\tflathub\tffffffffffff\n".to_vec(),
         ] {
             assert!(confirm(&installed(&rows).unwrap(), &chosen).is_err());
@@ -315,7 +315,7 @@ mod tests {
     fn receipt_rows_bind_their_sideload_commit() {
         let name = format!("{GL}/x86_64/26.08");
         let commit = "a".repeat(64);
-        let body = serde_json::json!({"enzimos":{},"graphics":{&name:{"commit":commit,"source":"enzimos",
+        let body = serde_json::json!({"enzimos":{},"graphics":{&name:{"commit":commit,"source":"enzim",
             "active":{"path":link(&name),"kind":"symlink","target":commit,"inode":0,"mount":0}}}});
         validate(&body).unwrap();
         let mut changes = Vec::new();

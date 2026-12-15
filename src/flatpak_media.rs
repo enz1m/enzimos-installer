@@ -29,7 +29,7 @@ pub(crate) const FLATHUB: Layout = Layout {
 pub(crate) const ENZIMOS: Layout = Layout {
     source: Source::Enzimos,
     directory: "flatpak-enzimos",
-    remote_file: "enzimos.flatpakrepo",
+    remote_file: "enzim.flatpakrepo",
     declaration: "enzimos_flatpaks",
 };
 impl Layout {

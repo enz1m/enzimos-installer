@@ -398,9 +398,9 @@ mod tests {
         let (zen, calculator) = ("app.zen_browser.zen", "dev.enzim.Calculator");
         let body = json!({"schema":1,"role":"fresh-offline-flatpaks","phase":"writing",
             "request_sha256":enzimos_platform::json::fingerprint(&request).unwrap(),"owner":owner,
-            "inputs":inputs("flathub", &[zen]),"enzimos":inputs("enzimos", &[calculator]),
+            "inputs":inputs("flathub", &[zen]),"enzimos":inputs("enzim", &[calculator]),
             "providers":{"flatpak":{},"runuser":null,"env":null},"store":null,"username":"admin","user_remote":false,
-            "steps":[],"outputs":{},"deployments":{zen:row(zen, "flathub"),calculator:row(calculator, "enzimos")},"graphics":{},
+            "steps":[],"outputs":{},"deployments":{zen:row(zen, "flathub"),calculator:row(calculator, "enzim")},"graphics":{},
             "network_fallback":false,"installed_qualification":false});
         super::validate(&body, &request, &owner).unwrap();
         let mut runtimes_only = body.clone();
@@ -415,7 +415,7 @@ mod tests {
         wrong_origin["deployments"][calculator] = row(calculator, "flathub");
         changes.push(wrong_origin);
         let mut both = body.clone();
-        both["enzimos"] = inputs("enzimos", &[calculator, zen]);
+        both["enzimos"] = inputs("enzim", &[calculator, zen]);
         both["deployments"] = json!({});
         changes.push(both);
         let mut missing = body.clone();
