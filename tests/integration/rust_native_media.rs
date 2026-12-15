@@ -169,7 +169,7 @@ fn native_application_registry_rejects_unknown_components_and_undeclared_payload
     files.insert("remote-access.pkg.tar.zst".into(), "b".repeat(64));
     assert_eq!(native_media::plan(&body, &files).unwrap().len(), 2);
     let mut wrong = body.clone();
-    wrong["native_apps"]["remote-access"]["package_name"] = json!("enzimos-store");
+    wrong["native_apps"]["remote-access"]["package_name"] = json!("enzim-store");
     assert!(native_media::plan(&wrong, &files).is_err());
     let mut unknown = body.clone();
     unknown["native_apps"]["unknown"] = unknown["native_apps"]["remote-access"].clone();
@@ -385,15 +385,16 @@ fn native_enzui_app_packages_are_admitted() {
     .enumerate()
     {
         let digest = ["c", "d", "e", "f", "1", "2", "3"][index].repeat(64);
-        body["native_apps"][component] = json!({"package_name":format!("enzimos-{component}"),
+        let prefix = if native_media::ENZIM_APPS.contains(&component) { "enzim" } else { "enzimos" };
+        body["native_apps"][component] = json!({"package_name":format!("{prefix}-{component}"),
             "version":"0.1.0","release":1,"sha256":digest,"revision":"a".repeat(40),"profile":"release"});
         files.insert(format!("{component}.pkg.tar.zst"), digest);
     }
     let plan = native_media::plan(&body, &files).unwrap();
     for name in [
-        "enzimos-files",
-        "enzimos-text",
-        "enzimos-task-manager",
+        "enzim-files",
+        "enzim-text",
+        "enzim-task-manager",
         "enzimos-phone-link",
         "enzimos-mount",
         "enzimos-aft-mtp",

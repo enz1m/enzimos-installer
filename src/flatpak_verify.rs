@@ -345,14 +345,14 @@ pub(crate) fn completed(
     }
     let bin = files::directory_relative(target.directory()?, Path::new("usr/bin"), Some(0))?;
     require(
-        files::optional_relative(&bin, Path::new("store-app"))?.is_some()
+        files::optional_relative(&bin, Path::new("enzim-store"))?.is_some()
             == (body["user_remote"] == true),
         "Flatpak Store presence differs",
     )?;
     if body["user_remote"] == true {
         let store = crate::install_boot_sources::Source::open(
             target.directory()?,
-            Path::new("usr/bin/store-app"),
+            Path::new("usr/bin/enzim-store"),
             crate::flatpak_install::STORE_LIMIT,
         )?;
         require(

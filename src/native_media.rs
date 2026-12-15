@@ -25,6 +25,8 @@ pub const APPS: [&str; 19] = [
     "xdg-desktop-portal-hyprland",
     "icon-theme",
 ];
+/// Project apps among [`APPS`], packaged as `enzim-<app>`; the other components are `enzimos-<component>`.
+pub const ENZIM_APPS: [&str; 5] = ["terminal", "store", "files", "text", "task-manager"];
 /// Native components that take an Arch package's place: the media leave that
 /// package out of the offline Arch cohort, so the native transaction never
 /// meets (or answers) a conflict and no Arch package is removed.
@@ -254,7 +256,11 @@ pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<
             fields.push_str(" replaces");
         }
         json::fields(row, &fields)?;
-        let name = format!("enzimos-{component}");
+        let name = if ENZIM_APPS.contains(&component.as_str()) {
+            format!("enzim-{component}")
+        } else {
+            format!("enzimos-{component}")
+        };
         require(
             row["package_name"] == name,
             "native application name declaration",

@@ -205,11 +205,11 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
     };
     let enzimos = enzimos.as_ref();
     let bin = files::directory_relative(&context.target, Path::new("usr/bin"), Some(0))?;
-    let user_remote = files::optional_relative(&bin, Path::new("store-app"))?.is_some();
+    let user_remote = files::optional_relative(&bin, Path::new("enzim-store"))?.is_some();
     let store = if user_remote {
         Some(crate::install_boot_sources::Source::open(
             &context.target,
-            Path::new("usr/bin/store-app"),
+            Path::new("usr/bin/enzim-store"),
             STORE_LIMIT,
         )?)
     } else {
