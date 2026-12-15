@@ -11,12 +11,12 @@ const GROUPS: &[(&[&str], &[&str])] = &[
             "text/html",
             "application/xhtml+xml",
         ],
-        &["org.enzim.Browser", "app.zen_browser.zen"],
+        &["dev.enzim.Browser", "app.zen_browser.zen"],
     ),
-    (&["x-scheme-handler/mailto"], &["io.github.enzui.Mail"]),
+    (&["x-scheme-handler/mailto"], &["dev.enzim.Mail"]),
     (
         &["text/calendar", "application/ics"],
-        &["io.github.enzui.Calendar"],
+        &["dev.enzim.Calendar"],
     ),
     (
         &[
@@ -25,7 +25,7 @@ const GROUPS: &[(&[&str], &[&str])] = &[
             "application/vnd.comicbook+zip",
             "application/x-cbz",
         ],
-        &["io.github.enzui.Reader"],
+        &["dev.enzim.Reader"],
     ),
     (
         &[
@@ -41,7 +41,7 @@ const GROUPS: &[(&[&str], &[&str])] = &[
             "audio/x-opus+ogg",
             "audio/x-wav",
         ],
-        &["io.github.enzui.Music"],
+        &["dev.enzim.Music"],
     ),
     (
         &[
@@ -62,7 +62,7 @@ const GROUPS: &[(&[&str], &[&str])] = &[
             "image/webp",
             "image/x-icon",
         ],
-        &["org.enzimos.Photos"],
+        &["dev.enzim.Photos"],
     ),
     (
         &[
@@ -82,7 +82,7 @@ const GROUPS: &[(&[&str], &[&str])] = &[
             "video/x-ms-wmv",
             "video/x-msvideo",
         ],
-        &["io.github.enzui.Video", "org.enzimos.Photos"],
+        &["dev.enzim.Video", "dev.enzim.Photos"],
     ),
     (
         &[
@@ -90,7 +90,7 @@ const GROUPS: &[(&[&str], &[&str])] = &[
             "application/x-remmina",
             "application/x-enzui-remote-profiles+json",
         ],
-        &["io.github.enzui.Remote"],
+        &["dev.enzim.Remote"],
     ),
 ];
 

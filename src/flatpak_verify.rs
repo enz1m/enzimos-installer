@@ -395,7 +395,7 @@ mod tests {
     #[test]
     fn receipt_binds_each_app_to_the_remote_it_was_selected_from() {
         let (request, owner) = (json!({"operation":"boot"}), json!("owner"));
-        let (zen, calculator) = ("app.zen_browser.zen", "org.enzimos.Calculator");
+        let (zen, calculator) = ("app.zen_browser.zen", "dev.enzim.Calculator");
         let body = json!({"schema":1,"role":"fresh-offline-flatpaks","phase":"writing",
             "request_sha256":enzimos_platform::json::fingerprint(&request).unwrap(),"owner":owner,
             "inputs":inputs("flathub", &[zen]),"enzimos":inputs("enzimos", &[calculator]),

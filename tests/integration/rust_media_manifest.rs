@@ -173,7 +173,7 @@ fn development_media_requires_a_review_record_and_declared_native_package_digest
     assert!(media_plan::manifest(&foreign_top_level, &members, now).is_err());
     // enzimOS apps run on Flathub's runtime: their source needs Flathub's beside it.
     let mut fleet = original.clone();
-    fleet["enzimos_flatpaks"] = json!(["org.enzimos.Calculator", "org.enzimos.Passwords"]);
+    fleet["enzimos_flatpaks"] = json!(["dev.enzim.Calculator", "dev.enzim.Passwords"]);
     assert!(media_plan::manifest(&fleet, &members, now).is_err());
     let mut runtime_members = members.clone();
     for path in [
@@ -186,7 +186,7 @@ fn development_media_requires_a_review_record_and_declared_native_package_digest
     assert!(media_plan::manifest(&fleet, &runtime_members, now).is_ok());
     fleet["flatpaks"] = json!(["app.zen_browser.zen"]);
     assert!(media_plan::manifest(&fleet, &members, now).is_ok());
-    fleet["enzimos_flatpaks"] = json!("org.enzimos.Calculator");
+    fleet["enzimos_flatpaks"] = json!("dev.enzim.Calculator");
     assert!(media_plan::manifest(&fleet, &members, now).is_err());
     // The trust review is a one-time record: media stays installable after its date.
     assert!(media_plan::manifest(&original, &members, now + 365 * 86_400_000).is_ok());
