@@ -163,19 +163,18 @@ impl Admitted {
             let inventory =
                 media_plan::declarations(&media.read("system-packages.txt", 1024 * 1024)?)?;
             require(
-                ["linux", "linux-lts", "pacman", "fcitx5", "noto-fonts-cjk"]
-                    .iter()
-                    .all(|name| inventory.contains_key(*name))
-                    && [
-                        "enzimos-native-policy",
-                        "enzimos-desktop-runtime",
-                        "enzimos-recovery-env",
-                    ]
-                    .iter()
-                    .all(|name| {
-                        inventory.contains_key(*name)
-                            ^ inventory.contains_key(&format!("{name}-v2"))
-                    })
+                [
+                    "linux",
+                    "linux-lts",
+                    "pacman",
+                    "fcitx5",
+                    "noto-fonts-cjk",
+                    "enzimos-native-policy",
+                    "enzimos-desktop-runtime",
+                    "enzimos-recovery-env",
+                ]
+                .iter()
+                .all(|name| inventory.contains_key(*name))
                     && !media_plan::nvidia_packages(&manifest)
                         .iter()
                         .any(|name| inventory.contains_key(*name))

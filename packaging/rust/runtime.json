@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "component": "installer",
-  "package_name": "enzimos-rust-installer",
+  "package_name": "enzimos-installer",
   "version": "0.2.3",
   "architecture": "x86_64",
   "profile": "rust-candidate",

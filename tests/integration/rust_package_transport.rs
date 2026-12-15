@@ -205,10 +205,10 @@ fn initial_transaction_bootstraps_verified_pacman_without_changing_selection() {
 fn installed_identity_accepts_makepkg_empty_url_but_never_empty_or_duplicate_identity() {
     assert_eq!(
         package_body::installed_identity(
-            b"%NAME%\nenzimos-rust-installer\n\n%URL%\n\n\n%VERSION%\n0.2.0-1\n\n"
+            b"%NAME%\nenzimos-installer\n\n%URL%\n\n\n%VERSION%\n0.2.0-1\n\n"
         )
         .unwrap(),
-        ("enzimos-rust-installer".into(), "0.2.0-1".into())
+        ("enzimos-installer".into(), "0.2.0-1".into())
     );
     for bytes in [
         b"%NAME%\n\n\n%VERSION%\n1\n".as_slice(),

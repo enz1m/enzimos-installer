@@ -134,20 +134,24 @@ pub(crate) fn image_extras(
     }
     Ok(rows)
 }
-fn package_identity<'a>(row: &'a Value, legacy: &'a str) -> Result<&'a str> {
-    let Some(name) = row.get("package_name") else {
-        return Ok(legacy);
-    };
-    let current = match legacy {
-        "enzimos-native-policy" => "enzimos-native-policy-v2",
-        "enzimos-desktop-runtime" => "enzimos-desktop-runtime-v2",
-        "enzimos-recovery-env" => "enzimos-recovery-env-v2",
-        "enzimos-rust-packages" => "enzimos-rust-packages-v2",
-        _ => legacy,
-    };
-    name.as_str()
-        .filter(|name| *name == legacy || *name == current)
-        .ok_or_else(|| Error("native media package identity differs".into()))
+fn package_identity<'a>(row: &'a Value, name: &'a str) -> Result<&'a str> {
+    match row.get("package_name") {
+        None => Ok(name),
+        Some(value) => value
+            .as_str()
+            .filter(|value| *value == name)
+            .ok_or_else(|| Error("native media package identity differs".into())),
+    }
+}
+
+pub fn rust_package(component: &str) -> &'static str {
+    match component {
+        "packages" => "enzimos-native-runtime",
+        "installer" => "enzimos-installer",
+        "remote-access" => "enzimos-remote-access-runtime",
+        "recovery-ui" => "enzimos-recovery-tools",
+        _ => "enzimos-updates-runtime",
+    }
 }
 
 fn package_receipt(row: &Value) -> Result<()> {
@@ -180,7 +184,7 @@ pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<
     )?;
     for (key, name, max) in [
         ("backend", "enzimos-system-backend", 128),
-        ("update_client", "enzimos-update-client", 128),
+        ("update_client", "enzimos-updates", 128),
         ("mcp_center", "enzui-mcp-center", 128),
         ("activity_service", "enzimos-activity-service", 32),
         ("recovery_env", "enzimos-recovery-env", 2048),
@@ -365,8 +369,7 @@ pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<
                 row,
                 "package_name release version sha256 profile automatic_activation",
             )?;
-            let legacy = format!("enzimos-rust-{component}");
-            let name = package_identity(row, &legacy)?;
+            let name = package_identity(row, rust_package(component))?;
             let version = match (component, row["version"].as_str()) {
                 (_, Some("0.2.0")) => "0.2.0",
                 ("installer" | "packages", Some("0.2.1")) => "0.2.1",

@@ -16,13 +16,13 @@ fn rust_candidate_cohort_is_complete_closed_exact_and_never_activates_from_media
     let mut files = members();
     body["native_rust"] = json!({});
     for component in native_media::RUST {
-        body["native_rust"][component] = json!({"package_name":format!("enzimos-rust-{component}"),
+        body["native_rust"][component] = json!({"package_name":native_media::rust_package(component),
             "version":"0.2.0","release":1,"sha256":"c".repeat(64),"profile":"rust-candidate","automatic_activation":false});
         files.insert(format!("rust-{component}.pkg.tar.zst"), "c".repeat(64));
     }
     let plan = native_media::plan(&body, &files).unwrap();
     assert_eq!(plan.len(), 6);
-    for row in plan.iter().filter(|r| r.name.starts_with("enzimos-rust-")) {
+    for row in plan.iter().filter(|r| r.name != "enzimos-native-policy") {
         native_media::identity(row, &json!({"name":row.name,"version":"0.2.0-1"})).unwrap();
         assert!(
             native_media::identity(row, &json!({"name":row.name,"version":"0.2.0-2"})).is_err()
@@ -43,10 +43,7 @@ fn rust_candidate_cohort_is_complete_closed_exact_and_never_activates_from_media
     let mut updated = body.clone();
     updated["native_rust"]["installer"]["version"] = json!("0.2.1");
     let plan = native_media::plan(&updated, &files).unwrap();
-    let installer = plan
-        .iter()
-        .find(|r| r.name == "enzimos-rust-installer")
-        .unwrap();
+    let installer = plan.iter().find(|r| r.name == "enzimos-installer").unwrap();
     native_media::identity(
         installer,
         &json!({"name":installer.name,"version":"0.2.1-1"}),
@@ -58,8 +55,8 @@ fn rust_candidate_cohort_is_complete_closed_exact_and_never_activates_from_media
     updated["native_rust"]["packages"]["release"] = json!(2);
     let plan = native_media::plan(&updated, &files).unwrap();
     for (name, version) in [
-        ("enzimos-rust-installer", "0.2.2-2"),
-        ("enzimos-rust-packages", "0.2.1-2"),
+        ("enzimos-installer", "0.2.2-2"),
+        ("enzimos-native-runtime", "0.2.1-2"),
     ] {
         let row = plan.iter().find(|row| row.name == name).unwrap();
         native_media::identity(row, &json!({"name":name,"version":version})).unwrap();
@@ -70,9 +67,9 @@ fn rust_candidate_cohort_is_complete_closed_exact_and_never_activates_from_media
     updated["native_rust"]["recovery-ui"]["release"] = json!(3);
     let plan = native_media::plan(&updated, &files).unwrap();
     for (name, version) in [
-        ("enzimos-rust-installer", "0.2.3-1"),
-        ("enzimos-rust-packages", "0.2.1-4"),
-        ("enzimos-rust-recovery-ui", "0.2.0-3"),
+        ("enzimos-installer", "0.2.3-1"),
+        ("enzimos-native-runtime", "0.2.1-4"),
+        ("enzimos-recovery-tools", "0.2.0-3"),
     ] {
         let row = plan.iter().find(|row| row.name == name).unwrap();
         native_media::identity(row, &json!({"name":name,"version":version})).unwrap();
@@ -263,22 +260,19 @@ fn the_recovery_environment_is_one_declared_package() {
         &json!({"name":"enzimos-recovery-env","version":"0.1.0-1"}),
     )
     .unwrap();
-    body["recovery_env"]["package_name"] = json!("enzimos-recovery-env-v2");
+    body["recovery_env"]["package_name"] = json!("enzimos-recovery-env");
     let plan = native_media::plan(&body, &files).unwrap();
     let row = plan
         .iter()
-        .find(|row| row.name == "enzimos-recovery-env-v2")
+        .find(|row| row.name == "enzimos-recovery-env")
         .unwrap();
-    assert!(native_media::identity(
-        row,
-        &json!({"name":"enzimos-recovery-env","version":"0.1.0-1"}),
-    )
-    .is_err());
-    native_media::identity(
-        row,
-        &json!({"name":"enzimos-recovery-env-v2","version":"0.1.0-1"}),
-    )
-    .unwrap();
+    assert!(
+        native_media::identity(
+            row,
+            &json!({"name":"foreign-recovery-env","version":"0.1.0-1"}),
+        )
+        .is_err()
+    );
     body["recovery_env"]["package_name"] = json!("foreign-package");
     assert!(native_media::plan(&body, &files).is_err());
 }
