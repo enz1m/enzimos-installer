@@ -41,7 +41,7 @@ const XWAYLAND_RUNTIME: [&str; 5] = [
 ];
 pub(crate) const XWAYLAND_FILES: [(&str, &str, u32); 2] = [
     (
-        "usr/lib/enzui/compositor/hyprland-current-build/Xwayland",
+        "usr/lib/enzimos-desktop/compositor/hyprland-current-build/Xwayland",
         "binary_sha256",
         0o755,
     ),

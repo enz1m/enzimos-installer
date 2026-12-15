@@ -54,7 +54,7 @@ pub(crate) fn install(context: &Received, media: &Admitted) -> Result<Value> {
     )?;
     // The status UI requires a review record for each file.
     let parent =
-        files::ensure_directory_relative(&context.target, Path::new("usr/share/enzui"), 0o755, 0)?;
+        files::ensure_directory_relative(&context.target, Path::new("usr/share/enzimos-desktop"), 0o755, 0)?;
     guard()?;
     files::atomic_relative(
         &parent,

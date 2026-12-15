@@ -11,7 +11,7 @@ use std::{
 };
 const CONFIGURATIONS: [&str; 8] = [
     "etc/pam.d/greetd",
-    "etc/pam.d/enzui-lock",
+    "etc/pam.d/enzimos-lock",
     "etc/pam.d/passwd",
     "etc/environment",
     "etc/cups/cupsd.conf",
@@ -95,7 +95,7 @@ pub(crate) fn receipt(root: &File, body: &Value, request: &Value, owner: &Value)
             .map_err(|_| Error("desktop verification encoding".into()))?;
         let expected = match name {
             "etc/pam.d/greetd" => policy::pam(body, "greetd")?,
-            "etc/pam.d/enzui-lock" => policy::pam(body, "enzui-lock")?,
+            "etc/pam.d/enzimos-lock" => policy::pam(body, "enzimos-lock")?,
             "etc/pam.d/passwd" => policy::pam(body, "passwd")?,
             "etc/environment" => policy::environment(body)?,
             "etc/cups/cupsd.conf" => policy::cups(body)?,

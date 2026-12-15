@@ -148,7 +148,7 @@ impl Edit {
 }
 fn observe_edits(root: &File) -> Result<Vec<Edit>> {
     let mut edits = Vec::new();
-    for service in ["greetd", "enzui-lock", "passwd"] {
+    for service in ["greetd", "enzimos-lock", "passwd"] {
         edits.push(Edit::observe(
             root,
             &format!("etc/pam.d/{service}"),

@@ -3,7 +3,7 @@
 # Set ENZIMOS_INSTALLER_ARGS=--demo to preview the installer.
 export XDG_SESSION_TYPE=wayland WINIT_UNIX_BACKEND=wayland
 export ENZIMOS_INSTALLER_ARGS="${ENZIMOS_INSTALLER_ARGS:-}"
-build=/usr/lib/enzui/compositor/hyprland-current-build
+build=/usr/lib/enzimos-desktop/compositor/hyprland-current-build
 compositor=$build/enzimos-hyprland
 control=$build/hyprctl/enzimos-hyprctl
 if [ ! -x "$compositor" ] && [ ! -x "$control" ]; then
