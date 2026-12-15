@@ -288,11 +288,11 @@ fn native_replacements_are_exact_and_never_beside_their_arch_providers() {
         "xdg-desktop-portal-hyprland.pkg.tar.zst".into(),
         "e".repeat(64),
     );
-    body["native_apps"]["greetd"] = json!({"package_name":"enzimos-greetd","version":"0.10.3.enzimos1",
+    body["native_apps"]["greetd"] = json!({"package_name":"greetd-enzimos","version":"0.10.3.enzimos1",
         "release":1,"sha256":"f".repeat(64),"revision":"08efe60feceea8c81f9571c666880ff1e1c2e3ff",
         "profile":"release","replaces":"greetd"});
     files.insert("greetd.pkg.tar.zst".into(), "f".repeat(64));
-    body["native_apps"]["keyring"] = json!({"package_name":"enzimos-keyring", "version":"0.6.0", "release":1,
+    body["native_apps"]["keyring"] = json!({"package_name":"oo7-enzimos", "version":"0.6.0", "release":1,
         "sha256":"a".repeat(64), "revision":null, "profile":null, "replaces":"gnome-keyring"});
     files.insert("keyring.pkg.tar.zst".into(), "a".repeat(64));
     let plan = native_media::plan(&body, &files).unwrap();
@@ -366,21 +366,20 @@ fn native_replacements_are_exact_and_never_beside_their_arch_providers() {
 fn native_enzui_app_packages_are_admitted() {
     let mut body = manifest();
     let mut files = members();
-    for (index, component) in [
-        "files",
-        "text",
-        "task-manager",
-        "phone-link",
-        "mount",
-        "aft-mtp",
-        "icon-theme",
+    for (index, (component, package)) in [
+        ("files", "enzim-files"),
+        ("text", "enzim-text"),
+        ("task-manager", "enzim-task-manager"),
+        ("phone-link", "enzimos-phone-link"),
+        ("mount", "enzimos-mount"),
+        ("aft-mtp", "android-file-transfer-enzimos"),
+        ("icon-theme", "enzimos-icon-theme"),
     ]
     .into_iter()
     .enumerate()
     {
         let digest = ["c", "d", "e", "f", "1", "2", "3"][index].repeat(64);
-        let prefix = if native_media::ENZIM_APPS.contains(&component) { "enzim" } else { "enzimos" };
-        body["native_apps"][component] = json!({"package_name":format!("{prefix}-{component}"),
+        body["native_apps"][component] = json!({"package_name":package,
             "version":"0.1.0","release":1,"sha256":digest,"revision":"a".repeat(40),"profile":"release"});
         files.insert(format!("{component}.pkg.tar.zst"), digest);
     }
@@ -391,7 +390,7 @@ fn native_enzui_app_packages_are_admitted() {
         "enzim-task-manager",
         "enzimos-phone-link",
         "enzimos-mount",
-        "enzimos-aft-mtp",
+        "android-file-transfer-enzimos",
         "enzimos-icon-theme",
     ] {
         assert!(

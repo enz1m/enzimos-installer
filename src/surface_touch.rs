@@ -3,7 +3,7 @@
 use enzimos_platform::{Error, Result, files, require};
 use std::path::Path;
 
-pub(crate) const MODULE_PACKAGE: &str = "enzimos-ipts-dkms";
+pub(crate) const MODULE_PACKAGE: &str = "enzimos-driver-ipts";
 pub(crate) const REQUIRED_ARCH: [&str; 3] = ["dkms", "linux-headers", "linux-lts-headers"];
 const IPTS_UUID: &str = "3e8d0870-271a-4208-8eb5-9acb9402ae04";
 

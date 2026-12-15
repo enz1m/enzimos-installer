@@ -134,6 +134,18 @@ pub(crate) fn image_extras(
     }
     Ok(rows)
 }
+/// Apps are enzim-<app>, and a patched upstream package keeps its upstream name with an
+/// -enzimos suffix.
+fn native_app_package(component: &str) -> String {
+    match component {
+        "greetd" => "greetd-enzimos".into(),
+        "keyring" => "oo7-enzimos".into(),
+        "aft-mtp" => "android-file-transfer-enzimos".into(),
+        _ if ENZIM_APPS.contains(&component) => format!("enzim-{component}"),
+        _ => format!("enzimos-{component}"),
+    }
+}
+
 fn package_identity<'a>(row: &'a Value, name: &'a str) -> Result<&'a str> {
     match row.get("package_name") {
         None => Ok(name),
@@ -260,11 +272,7 @@ pub fn plan(manifest: &Value, members: &BTreeMap<String, String>) -> Result<Vec<
             fields.push_str(" replaces");
         }
         json::fields(row, &fields)?;
-        let name = if ENZIM_APPS.contains(&component.as_str()) {
-            format!("enzim-{component}")
-        } else {
-            format!("enzimos-{component}")
-        };
+        let name = native_app_package(component);
         require(
             row["package_name"] == name,
             "native application name declaration",
@@ -423,7 +431,7 @@ pub fn disjoint(rows: &[&Declared], arch: &BTreeMap<String, String>) -> Result<(
     // The matching console greeter is bundled in this replacement; Arch's
     // separate agreety depends on greetd and cannot precede the native body.
     require(
-        !rows.iter().any(|row| row.name == "enzimos-greetd")
+        !rows.iter().any(|row| row.name == "greetd-enzimos")
             || !arch.contains_key("greetd-agreety"),
         "replaced Arch console greeter must be absent from the offline Arch cohort",
     )
