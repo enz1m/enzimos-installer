@@ -504,6 +504,15 @@ pub fn install(context: &Received, media: &Admitted, packages: Value) -> Result<
             }
             "storage" => {
                 receipt["storage"] = crate::install_config_storage::create(context, media)?;
+                // Creating a snapper config enables its timeline timer, and no
+                // config here creates timeline snapshots.
+                crate::install_config_tools::run(
+                    context,
+                    media,
+                    "/usr/bin/systemctl",
+                    &["--root", "/", "disable", "snapper-timeline.timer"],
+                    &[],
+                )?;
             }
             "sessions" => receipt["sessions"] = crate::install_config_sessions::create(context)?,
             "network" => {
