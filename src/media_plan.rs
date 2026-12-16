@@ -46,7 +46,7 @@ pub(crate) const XWAYLAND_FILES: [(&str, &str, u32); 2] = [
         0o755,
     ),
     (
-        "usr/share/licenses/enzui-desktop/Xwayland-COPYING",
+        "usr/share/licenses/enzimos-desktop/Xwayland-COPYING",
         "notice_sha256",
         0o644,
     ),
