@@ -36,12 +36,16 @@ impl Spec {
                     .as_str()
                     .ok_or_else(|| Error("target subvolume name missing".into()))?;
                 let expected = match name {
-                    "enzimos-root" => "/mnt/enzimos",
-                    "enzimos-home" => "/mnt/enzimos/home",
-                    "enzimos-control" => "/mnt/enzimos/var/lib/enzimos-control",
-                    "enzimos-authority" => "/mnt/enzimos/etc/pacman.d/gnupg",
-                    "enzimos-swap" => "/mnt/enzimos/swap",
-                    _ => return Err(Error("fixed installer subvolume required".into())),
+                    "enzimos-root" => "/mnt/enzimos".to_owned(),
+                    "enzimos-home" => "/mnt/enzimos/home".to_owned(),
+                    "enzimos-control" => "/mnt/enzimos/var/lib/enzimos-control".to_owned(),
+                    "enzimos-authority" => "/mnt/enzimos/etc/pacman.d/gnupg".to_owned(),
+                    "enzimos-swap" => "/mnt/enzimos/swap".to_owned(),
+                    name => crate::system_config::DATA_SUBVOLUMES
+                        .iter()
+                        .find(|(subvolume, _)| *subvolume == name)
+                        .map(|(_, target)| format!("/mnt/enzimos{target}"))
+                        .ok_or_else(|| Error("fixed installer subvolume required".into()))?,
                 };
                 enzimos_policy::identity::uuid(
                     identity["uuid"]
@@ -49,7 +53,7 @@ impl Spec {
                         .ok_or_else(|| Error("target subvolume UUID missing".into()))?,
                 )?;
                 require(
-                    path == Path::new(expected)
+                    path == Path::new(&expected)
                         && identity["id"].as_u64().is_some_and(|id| id >= 256)
                         && identity["parent_uuid"].is_null(),
                     "target subvolume identity or path refused",

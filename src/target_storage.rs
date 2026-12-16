@@ -469,7 +469,7 @@ impl Target<'_> {
         self.mounts.push(root);
         self.recheck()?;
         // Only directories in the newly owned root are created here.
-        for directory in ["var", "var/lib", "etc", "etc/pacman.d"] {
+        for directory in ["var", "var/lib", "var/lib/libvirt", "etc", "etc/pacman.d"] {
             files::ensure_directory(&Path::new(TARGET).join(directory), 0o755, 0)?;
         }
         for (name, path) in [
@@ -477,7 +477,13 @@ impl Target<'_> {
             ("enzimos-control", "var/lib/enzimos-control"),
             ("enzimos-authority", "etc/pacman.d/gnupg"),
             ("enzimos-swap", "swap"),
-        ] {
+        ]
+        .into_iter()
+        .chain(
+            crate::system_config::DATA_SUBVOLUMES
+                .iter()
+                .map(|(name, target)| (*name, target.trim_start_matches('/'))),
+        ) {
             self.recheck()?;
             let mount = Top::subvolume(
                 match &self.mapper {

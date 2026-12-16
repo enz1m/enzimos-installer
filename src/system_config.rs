@@ -5,6 +5,17 @@ use enzimos_platform::{Result, require};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 pub const ROOT: &str = "enzimos-root";
+/// Subvolumes for data that restore points and system snapshots never capture
+/// and a rollback never changes, with their mount points.
+pub const DATA_SUBVOLUMES: &[(&str, &str)] = &[
+    ("enzimos-var-tmp", "/var/tmp"),
+    ("enzimos-var-cache", "/var/cache"),
+    ("enzimos-var-log", "/var/log"),
+    ("enzimos-vm-images", "/var/lib/libvirt/images"),
+    ("enzimos-machines", "/var/lib/machines"),
+    ("enzimos-docker", "/var/lib/docker"),
+    ("enzimos-containers", "/var/lib/containers"),
+];
 const LSM: &str = "landlock,lockdown,yama,integrity,apparmor,bpf";
 pub struct Material {
     pub files: BTreeMap<String, Vec<u8>>,
@@ -298,6 +309,15 @@ pub fn render(
             "UUID={filesystem} {target} btrfs subvol={subvolume},{options} 0 0\n"
         ));
     }
+    for (subvolume, target) in DATA_SUBVOLUMES {
+        let options = match *target {
+            "/var/tmp" | "/var/lib/libvirt/images" => "compress=zstd:1,noatime,nodev,nosuid",
+            _ => "compress=zstd:1,noatime",
+        };
+        fstab.push_str(&format!(
+            "UUID={filesystem} {target} btrfs subvol={subvolume},{options} 0 0\n"
+        ));
+    }
     fstab.push_str(&format!(
         "UUID={esp} /boot vfat fmask=0177,dmask=0077 0 2\n/swap/swapfile none swap defaults 0 0\n"
     ));
@@ -308,6 +328,7 @@ pub fn render(
             "{}\n",
             serde_json::to_string(&json!({"filesystem_uuid":filesystem,"root_subvol":ROOT,
         "home_subvol":"enzimos-home","authority_subvol":"enzimos-authority","control_subvol":"enzimos-control",
+        "data_subvols":DATA_SUBVOLUMES.iter().map(|(name, target)| ((*target).to_owned(), json!(name))).collect::<serde_json::Map<_, _>>(),
         "legacy_boot_entries":{"uefi":["linux.conf","linux-lts.conf"],"bios":["enzimOS linux","enzimOS linux-lts"]}}))?
         ),
     );

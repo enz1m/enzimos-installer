@@ -29,6 +29,13 @@ const NAMES: &[&str] = &[
     "enzimos-control",
     "enzimos-authority",
     "enzimos-swap",
+    "enzimos-var-tmp",
+    "enzimos-var-cache",
+    "enzimos-var-log",
+    "enzimos-vm-images",
+    "enzimos-machines",
+    "enzimos-docker",
+    "enzimos-containers",
 ];
 fn initial_permissions(name: &str) -> Result<u32> {
     match name {
@@ -37,7 +44,13 @@ fn initial_permissions(name: &str) -> Result<u32> {
         // subsequent tmpfiles normalization must not change that epoch.
         "enzimos-root" => Ok(0o555),
         "enzimos-control" | "enzimos-authority" => Ok(0o700),
-        "enzimos-home" | "enzimos-swap" => Ok(0o755),
+        // The installer only mounts directories nobody else can write. systemd's
+        // tmp.conf gives /var/tmp its 1777 mode at every boot.
+        "enzimos-home" | "enzimos-swap" | "enzimos-var-cache" | "enzimos-var-log"
+        | "enzimos-var-tmp" => Ok(0o755),
+        "enzimos-vm-images" => Ok(0o711),
+        "enzimos-docker" => Ok(0o710),
+        "enzimos-machines" | "enzimos-containers" => Ok(0o700),
         _ => Err(Error(
             "closed new installation subvolume role required".into(),
         )),
@@ -172,9 +185,9 @@ fn check(
 }
 fn entries(top: &File) -> Result<Vec<String>> {
     let mut entries = Vec::new();
-    for entry in files::directory_names(top, 8)? {
+    for entry in files::directory_names(top, 16)? {
         require(
-            entries.len() < 8,
+            entries.len() < 16,
             "fresh installation subvolume count bound",
         )?;
         entries.push(

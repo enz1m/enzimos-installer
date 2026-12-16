@@ -34,7 +34,7 @@ fn move_image_children(source: &File, target: &File, prefix: &Path, mount: u64) 
         let path = prefix.join(&name);
         if matches!(
             path.to_str(),
-            Some("etc" | "etc/pacman.d" | "var" | "var/lib")
+            Some("etc" | "etc/pacman.d" | "var" | "var/lib" | "var/lib/libvirt")
         ) {
             // These directories already hold the installer's protected subvolume mounts.
             let child = files::directory_relative(source, Path::new(&name), Some(owner))?;
@@ -62,6 +62,82 @@ fn move_image_children(source: &File, target: &File, prefix: &Path, mount: u64) 
             }
         }
     }
+    Ok(())
+}
+
+/// Extract the image's part below `target` (such as `/var/log`) into its own
+/// mounted data subvolume. Staging inside that subvolume keeps the final
+/// renames on one mount.
+fn extract_into_data_mount(
+    root: &File,
+    image: &crate::media_packages::SystemImage,
+    media: &Admitted,
+    target: &str,
+) -> Result<()> {
+    let relative = target.trim_start_matches('/');
+    let destination = files::directory_relative(root, Path::new(relative), Some(0))?;
+    let mount = mount_identity::id(destination.as_fd(), true)?;
+    require(
+        mount != mount_identity::id(root.as_fd(), true)?,
+        "data subvolume is not mounted",
+    )?;
+    let staging = files::create_directory_relative(&destination, Path::new(EXTRACTION), 0o700, 0)?;
+    let output = process::run_pinned(
+        "/usr/bin/unsquashfs",
+        media.images.get("/usr/bin/unsquashfs")?,
+        &[
+            "-processors",
+            "2",
+            "-no-progress",
+            "-quiet",
+            "-strict-errors",
+            "-force",
+            "-dest",
+            "@fd-dir:0",
+            "@fd:1",
+            relative,
+        ],
+        &[],
+        Duration::from_secs(600),
+        8 * 1024 * 1024,
+        &[staging.as_fd(), image.source.as_fd()],
+    )?;
+    require(
+        output.status.success(),
+        &format!(
+            "system image extraction into {target} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ),
+    )?;
+    // An image without this path leaves the staging directory empty. The
+    // image's own directory there can be world-writable (/var/tmp is 1777);
+    // the staging directory above it is private to the installer.
+    if let Some(extracted) =
+        files::optional_directory_relative(&staging, Path::new(relative), None)?
+    {
+        move_image_children(&extracted, &destination, Path::new(relative), mount)?;
+    }
+    remove_empty_tree(&destination, &staging, relative)?;
+    destination.sync_all()?;
+    Ok(())
+}
+
+/// Remove the now empty staging directories along `relative`, then the
+/// staging directory itself from `destination`.
+fn remove_empty_tree(destination: &File, staging: &File, relative: &str) -> Result<()> {
+    let base = format!("/proc/self/fd/{}", staging.as_raw_fd());
+    let mut parts = relative.split('/').collect::<Vec<_>>();
+    while !parts.is_empty() {
+        match std::fs::remove_dir(Path::new(&base).join(parts.join("/"))) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        parts.pop();
+    }
+    std::fs::remove_dir(
+        Path::new(&format!("/proc/self/fd/{}", destination.as_raw_fd())).join(EXTRACTION),
+    )?;
     Ok(())
 }
 
@@ -279,6 +355,14 @@ pub fn install(context: &Received, media: &Admitted) -> Result<Value> {
                 "swap",
                 "sys",
                 "var/lib/enzimos-control",
+                // Each data subvolume gets its part of the image below.
+                "var/tmp",
+                "var/cache",
+                "var/log",
+                "var/lib/libvirt/images",
+                "var/lib/machines",
+                "var/lib/docker",
+                "var/lib/containers",
             ],
             &[],
             Duration::from_secs(package_job::RUNTIME_SECONDS - 60),
@@ -306,6 +390,11 @@ pub fn install(context: &Received, media: &Admitted) -> Result<Value> {
             mount_identity::id(context.target.as_fd(), true)?,
         )?;
         std::fs::remove_dir(root.join(EXTRACTION))?;
+        for (_, target) in crate::system_config::DATA_SUBVOLUMES {
+            context.recheck()?;
+            media.recheck()?;
+            extract_into_data_mount(&context.target, image, media, target)?;
+        }
         eprintln!(
             "Installer timing: system image move {} ms",
             publication.elapsed().as_millis()

@@ -29,11 +29,18 @@ fn ready(encrypted: bool) -> Value {
         "enzimos-control",
         "enzimos-authority",
         "enzimos-swap",
+        "enzimos-var-tmp",
+        "enzimos-var-cache",
+        "enzimos-var-log",
+        "enzimos-vm-images",
+        "enzimos-machines",
+        "enzimos-docker",
+        "enzimos-containers",
     ]
     .iter()
     .enumerate()
     {
-        subvolumes[*name] = json!({"path":name,"id":256+index,"uuid":format!("11111111-1111-4111-8111-11111111111{index}"),"parent_uuid":null});
+        subvolumes[*name] = json!({"path":name,"id":256+index,"uuid":format!("11111111-1111-4111-8111-{index:012}"),"parent_uuid":null});
     }
     json!({"schema":1,"state":"subvolumes-ready","boot":"boot","disk":disk,"plan":plan,"result":result,"encrypted":encrypted,"formatted":formatted,"mapper":mapper,
         "root_filesystem":{"type":"btrfs","uuid":if encrypted {guids[2].clone()} else {guids[3].clone()}},

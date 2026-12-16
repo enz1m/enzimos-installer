@@ -169,8 +169,10 @@ pub(crate) fn create(context: &Received, media: &Admitted) -> Result<Value> {
             "root",
             "set-config",
             "TIMELINE_CREATE=no",
-            "NUMBER_LIMIT=10",
-            "NUMBER_LIMIT_IMPORTANT=5",
+            // Live-update restore points cover rollback; root snapshots are
+            // only the update fallback's and any made by hand.
+            "NUMBER_LIMIT=2",
+            "NUMBER_LIMIT_IMPORTANT=1",
         ],
         &[],
     )?;
@@ -185,11 +187,12 @@ pub(crate) fn create(context: &Received, media: &Admitted) -> Result<Value> {
             "set-config",
             "TIMELINE_CREATE=no",
             // The history service can prune old snapshots to keep 15% of the disk free.
+            // A deleted file stays in history for about five weeks at most.
             "TIMELINE_LIMIT_HOURLY=24",
-            "TIMELINE_LIMIT_DAILY=14",
-            "TIMELINE_LIMIT_WEEKLY=8",
-            "TIMELINE_LIMIT_MONTHLY=6",
-            "TIMELINE_LIMIT_YEARLY=1",
+            "TIMELINE_LIMIT_DAILY=7",
+            "TIMELINE_LIMIT_WEEKLY=4",
+            "TIMELINE_LIMIT_MONTHLY=0",
+            "TIMELINE_LIMIT_YEARLY=0",
             "NUMBER_LIMIT=10",
             "NUMBER_LIMIT_IMPORTANT=10",
         ],

@@ -82,7 +82,7 @@ impl Baseline {
         disk: Device,
     ) -> Result<()> {
         namespaces::initial()?;
-        require(owned.len() <= 8, "installer owned mount bound")?;
+        require(owned.len() <= 16, "installer owned mount bound")?;
         let initial = namespaces::identity(std::process::id(), "mnt")?;
         let mut rows = self.rows.clone();
         let mut expected_graphs = self.graphs.clone();

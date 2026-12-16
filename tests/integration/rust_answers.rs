@@ -81,6 +81,10 @@ fn generated_storage_and_boot_configuration_preserve_independent_roles_and_encry
     for role in ["root", "home", "control", "authority", "swap"] {
         assert!(fstab.contains(&format!("subvol=enzimos-{role},")));
     }
+    for (name, target) in enzimos_installer::system_config::DATA_SUBVOLUMES {
+        assert!(fstab.contains(&format!(" {target} btrfs subvol={name},")));
+        assert_eq!(storage["data_subvols"][*target], *name);
+    }
     assert!(
         result
             .root_options

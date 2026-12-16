@@ -125,10 +125,17 @@ fn installation_subvolumes_require_complete_distinct_kernel_identities() {
         "enzimos-control",
         "enzimos-authority",
         "enzimos-swap",
+        "enzimos-var-tmp",
+        "enzimos-var-cache",
+        "enzimos-var-log",
+        "enzimos-vm-images",
+        "enzimos-machines",
+        "enzimos-docker",
+        "enzimos-containers",
     ];
     let mut body = json!({});
     for (index, name) in names.iter().enumerate() {
-        body[*name] = json!({"path":name,"id":256+index,"uuid":format!("11111111-1111-4111-8111-11111111111{index}"),"parent_uuid":null});
+        body[*name] = json!({"path":name,"id":256+index,"uuid":format!("11111111-1111-4111-8111-{index:012}"),"parent_uuid":null});
     }
     assert!(subvolume_prepare::validate_subvolumes(&body).is_ok());
     for (key, value) in [
