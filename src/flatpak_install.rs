@@ -103,6 +103,16 @@ fn graphics(
     if chosen.is_empty() {
         return Ok(());
     }
+    let pins = tools.system(context, media, prepared, &["pin", "--system"], &[])?;
+    for pattern in gl::pinned(&pins)? {
+        tools.system(
+            context,
+            media,
+            prepared,
+            &["pin", "--system", "--remove", &pattern],
+            &[],
+        )?;
+    }
     let listing = tools.system(context, media, prepared, &gl::LISTING, &[])?;
     gl::confirm(
         &gl::installed(&listing)?,

@@ -114,6 +114,23 @@ pub(crate) fn offered(media: &Media, prepared: &Prepared) -> Result<BTreeMap<Str
     }
     Ok(offered)
 }
+/// Graphics extension pins in `flatpak pin --system` output. An explicit
+/// install pins a runtime, and a pinned runtime is never removed as unused, so
+/// each branch would stay after its last app moved to a newer Platform.
+pub(crate) fn pinned(bytes: &[u8]) -> Result<Vec<String>> {
+    require(
+        bytes.len() <= 64 * 1024 && !bytes.contains(&0),
+        "Flatpak pin listing bound",
+    )?;
+    let text =
+        std::str::from_utf8(bytes).map_err(|_| Error("Flatpak pin listing encoding".into()))?;
+    Ok(text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("runtime/"))
+        .filter(|name| reference(name).is_some())
+        .map(|name| format!("runtime/{name}"))
+        .collect())
+}
 /// The graphics extensions, `name -> commit`, this sideload adds for the
 /// Flathub Platform runtimes now installed: both Mesa GL flavours, and the
 /// Intel VA-API drivers on an Intel GPU. Extensions already installed or
@@ -243,6 +260,19 @@ mod tests {
             .iter()
             .map(|b| (format!("{GL}/x86_64/{b}"), "0123456789ab".repeat(5) + "cdef"))
             .collect()
+    }
+    #[test]
+    fn unpins_only_graphics_extensions() {
+        let listing = b"  runtime/org.freedesktop.Platform.GL.default/x86_64/25.08\n  runtime/org.freedesktop.Platform.GL.default/x86_64/25.08-extra\n  runtime/org.freedesktop.Platform.VAAPI.Intel/x86_64/25.08\n  runtime/org.freedesktop.Platform/x86_64/25.08\n  runtime/org.freedesktop.Platform.GL.default/x86_64/*\n";
+        assert_eq!(
+            pinned(listing).unwrap(),
+            [
+                "runtime/org.freedesktop.Platform.GL.default/x86_64/25.08",
+                "runtime/org.freedesktop.Platform.GL.default/x86_64/25.08-extra",
+                "runtime/org.freedesktop.Platform.VAAPI.Intel/x86_64/25.08",
+            ]
+        );
+        assert!(pinned(b"No pinned patterns\n").unwrap().is_empty());
     }
     #[test]
     fn leaves_installed_and_foreign_runtimes_alone() {
