@@ -2,12 +2,10 @@
 # Prebuilt Rust binaries only; no install hook or service activation.
 pkgname=enzimos-installer
 pkgver=0.2.3
-pkgrel=31
+pkgrel=32
 pkgdesc='enzimOS native runtime binaries'
 arch=('x86_64')
 license=('MIT')
-replaces=('enzimos-rust-installer')
-conflicts=('enzimos-rust-installer')
 depends=('glibc' 'gcc-libs' 'openssl' 'libarchive' 'util-linux' 'btrfs-progs' 'dosfstools' 'cryptsetup' 'pacman' 'gnupg' 'systemd' 'networkmanager' 'limine' 'mkinitcpio' 'e2fsprogs' 'ntfsprogs' 'libgcc_s.so' 'libcrypto.so' 'libssl.so')
 source=('runtime.tar' 'LICENSE')
 sha256sums=('@RUNTIME_SHA256@' '@LICENSE_SHA256@')
