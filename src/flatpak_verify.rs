@@ -173,7 +173,10 @@ fn expected(body: &Value, has_defaults: bool) -> Result<BTreeMap<String, (u32, b
         names.insert(install::ENZIMOS_REMOTE.into(), (0, true));
         names.insert(install::ENZIMOS_APPS.into(), (0, true));
         names.insert(
-            "var/lib/flatpak/repo/enzimos.trustedkeys.gpg".into(),
+            format!(
+                "var/lib/flatpak/repo/{}.trustedkeys.gpg",
+                Source::Enzimos.name()
+            ),
             (0, true),
         );
     }
@@ -181,9 +184,9 @@ fn expected(body: &Value, has_defaults: bool) -> Result<BTreeMap<String, (u32, b
         let username = body["username"]
             .as_str()
             .ok_or_else(|| Error("Flatpak user name missing".into()))?;
-        let mut files = vec!["config", "flathub.trustedkeys.gpg"];
+        let mut files = vec!["config".to_owned(), "flathub.trustedkeys.gpg".to_owned()];
         if !body["enzimos"].is_null() {
-            files.push("enzimos.trustedkeys.gpg");
+            files.push(format!("{}.trustedkeys.gpg", Source::Enzimos.name()));
         }
         for leaf in files {
             names.insert(
@@ -433,5 +436,24 @@ mod tests {
                 "{changed}"
             );
         }
+    }
+    #[test]
+    fn expected_outputs_name_the_keyrings_after_each_remote() {
+        let calculator = "dev.enzim.Calculator";
+        let body = json!({"enzimos":inputs("enzim", &[calculator]),"username":"admin","user_remote":true,
+            "deployments":{calculator:row(calculator, "enzim")}});
+        let expected = super::expected(&body, false).unwrap();
+        for name in [
+            "var/lib/flatpak/repo/enzim.trustedkeys.gpg",
+            "home/admin/.local/share/flatpak/repo/enzim.trustedkeys.gpg",
+            "var/lib/flatpak/repo/flathub.trustedkeys.gpg",
+        ] {
+            assert!(expected.contains_key(name), "{name}");
+        }
+        assert!(
+            !expected
+                .keys()
+                .any(|name| name.contains("enzimos.trustedkeys"))
+        );
     }
 }
