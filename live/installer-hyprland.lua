@@ -22,7 +22,7 @@ hl.config({
 })
 hl.layer_rule({ name = "installer-wallpaper", match = { namespace = "^enzimos-wallpaper$" }, no_anim = true })
 hl.window_rule({
-    name = "installer-window", match = { class = "^org[.]enzimos[.]Installer$" },
+    name = "installer-window", match = { class = "^dev[.]enzim[.]Installer$" },
     float = true, center = true, size = "1080 740", decorate = false,
 })
 -- Use pixel dimensions to retain an integral logical output of at least 1280x800 when possible.
@@ -48,7 +48,7 @@ hl.on("hyprland.start", function()
         end
         local width = math.floor(math.min(1080, monitor.width / scale))
         local height = math.floor(math.min(740, monitor.height / scale))
-        hl.window_rule({ name = "installer-window", match = { class = "^org[.]enzimos[.]Installer$" },
+        hl.window_rule({ name = "installer-window", match = { class = "^dev[.]enzim[.]Installer$" },
             float = true, center = true, size = string.format("%d %d", width, height), decorate = false })
     end
     hl.exec_cmd("/usr/bin/enzimos-wallpaper 15171c fill /usr/share/enzimos-desktop/assets/wallpapers/enzimos-graphite-dark.webp fade")
