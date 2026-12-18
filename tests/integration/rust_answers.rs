@@ -99,7 +99,12 @@ fn generated_storage_and_boot_configuration_preserve_independent_roles_and_encry
     ))
     .unwrap();
     let result = config::render(&signed, fs, "A123-B456", Some(luks), "").unwrap();
-    assert!(result.root_options.split_whitespace().any(|word| word == "console=tty0"));
+    assert!(
+        result
+            .root_options
+            .split_whitespace()
+            .any(|word| word == "console=tty0")
+    );
     let unencrypted = answer(&BASE.replace(
         "ENZIMOS_PASSPHRASE=fixture-disk-secret\n",
         "ENZIMOS_ENCRYPT=no\n",
@@ -178,7 +183,16 @@ fn native_answer_review_cli_never_returns_passwords() {
 
 #[test]
 fn encrypted_installs_keep_the_initial_keyboard_and_layout_switch() {
+    for invalid in ["us,hu,ru", "us()", "de(a)b)", "de(../us)", "de(abc\")"] {
+        assert!(answer(&format!("{BASE}ENZIMOS_XKB_LAYOUT={invalid}\n")).is_err());
+    }
     for (console, xkb, layouts) in [
+        ("us", "us,ru(phonetic_YAZHERTY)", "us,ru"),
+        ("us", "us,ara", "us,ara"),
+        ("us", "us,in", "us,in"),
+        ("la-latin1", "latam", "latam"),
+        ("hu101", "hu(qwerty)", "hu"),
+        ("jp106", "jp(OADG109A)", "jp"),
         ("ru", "ru", "us,ru"),
         ("ua", "ua", "us,ua"),
         ("hu", "hu", "hu"),
@@ -206,6 +220,14 @@ fn encrypted_installs_keep_the_initial_keyboard_and_layout_switch() {
             keyboard.contains(&format!("Option \"XkbLayout\" \"{layouts}\"")),
             "{keyboard}"
         );
+        if let Some((_, variant)) = xkb.split_once('(') {
+            let slot = if layouts.contains(',') { "," } else { "" };
+            assert!(keyboard.contains(&format!(
+                "Option \"XkbVariant\" \"{slot}{}\"",
+                variant.trim_end_matches(')')
+            )));
+        }
+        assert!(result.hooks.contains("sd-vconsole block sd-encrypt"));
         assert_eq!(
             keyboard.contains("Option \"XkbOptions\" \"grp:alt_shift_toggle\""),
             layouts.contains(',')

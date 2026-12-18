@@ -236,9 +236,23 @@ impl Answers {
             "invalid console keymap",
         )?;
         let xkb_layout = plain(&mut values, "ENZIMOS_XKB_LAYOUT", Some("us"))?;
+        let entry = xkb_layout.strip_prefix("us,").unwrap_or(&xkb_layout);
+        let (layout, variant) = entry
+            .split_once('(')
+            .map_or((entry, None), |(l, v)| (l, Some(v)));
         require(
-            (2..=3).contains(&xkb_layout.len())
-                && xkb_layout.bytes().all(|b| b.is_ascii_lowercase()),
+            (2..=12).contains(&layout.len())
+                && layout
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                && variant.is_none_or(|v| {
+                    v.strip_suffix(')').is_some_and(|name| {
+                        (1..=32).contains(&name.len())
+                            && name
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+                    })
+                }),
             "invalid graphical keyboard layout",
         )?;
         let finish = match take(&mut values, "ENZIMOS_FINISH", Some("reboot"))?.as_str() {
