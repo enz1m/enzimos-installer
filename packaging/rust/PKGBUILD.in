@@ -2,7 +2,7 @@
 # Prebuilt Rust binaries only; no install hook or service activation.
 pkgname=enzimos-installer
 pkgver=0.2.3
-pkgrel=34
+pkgrel=35
 pkgdesc='enzimOS native runtime binaries'
 arch=('x86_64')
 license=('MIT')
@@ -10,9 +10,12 @@ depends=('glibc' 'gcc-libs' 'openssl' 'libarchive' 'util-linux' 'btrfs-progs' 'd
 source=('runtime.tar' 'LICENSE')
 sha256sums=('@RUNTIME_SHA256@' '@LICENSE_SHA256@')
 package() {
-  local glibc
+  local glibc executable
   glibc=$(pacman -Q glibc)
   depends+=("glibc>=${glibc#* }")
   cp -r --preserve=mode,timestamps --no-preserve=ownership "$srcdir/runtime/." "$pkgdir/"
+  for executable in enzimos-installer-native enzimos-installer-package-worker; do
+    install -m755 "$srcdir/runtime/usr/lib/$pkgname/$executable" "$pkgdir/usr/lib/$pkgname/$executable"
+  done
   install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
