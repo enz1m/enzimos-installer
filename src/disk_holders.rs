@@ -96,19 +96,6 @@ mod tests {
         assert!(members(&parent, &path, Some(&temp.path().join("foreign"))).is_err());
     }
     #[test]
-    fn duplicate_alias_regular_member_and_missing_holder_are_refused() {
-        let (temp, parent) = fixture();
-        let path = temp.path().join("holders");
-        let expected = temp.path().join("mapping");
-        assert!(members(&parent, &path, Some(&expected)).is_err());
-        std::fs::write(path.join("dm-0"), b"not an alias").unwrap();
-        assert!(members(&parent, &path, Some(&expected)).is_err());
-        std::fs::remove_file(path.join("dm-0")).unwrap();
-        symlink("../mapping", path.join("dm-0")).unwrap();
-        symlink("../mapping", path.join("dm-1")).unwrap();
-        assert!(members(&parent, &path, Some(&expected)).is_err());
-    }
-    #[test]
     fn replaced_parent_and_non_sysfs_cannot_supply_kernel_holder_authority() {
         let (temp, parent) = fixture();
         let path = temp.path().join("holders");

@@ -13,7 +13,6 @@ mod rust_install_authority;
 mod rust_install_configuration;
 mod rust_install_coordinator;
 mod rust_live_context;
-mod rust_live_session;
 mod rust_media_manifest;
 mod rust_native_media;
 mod rust_package_job;

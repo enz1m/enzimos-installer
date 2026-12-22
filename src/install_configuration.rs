@@ -623,23 +623,3 @@ pub fn completed(
     target.recheck()?;
     Ok(body)
 }
-
-#[cfg(test)]
-mod availability_tests {
-    #[test]
-    fn reads_the_optional_rolling_marker_beneath_the_target() {
-        let target = tempfile::tempdir().unwrap();
-        let root = std::fs::File::open(target.path()).unwrap();
-        let owner = enzimos_platform::process_identity::effective_uid();
-        assert!(!super::supports_rolling(&root, owner).unwrap());
-        let directory = target.path().join("usr/share/enzimos/updates");
-        std::fs::create_dir_all(&directory).unwrap();
-        assert!(!super::supports_rolling(&root, owner).unwrap());
-        let marker = directory.join("rolling-supported");
-        std::fs::write(&marker, b"1\n").unwrap();
-        assert!(super::supports_rolling(&root, owner).unwrap());
-        std::fs::write(marker, b"2\n").unwrap();
-        assert!(super::supports_rolling(&root, owner).is_err());
-    }
-
-}

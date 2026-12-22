@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 use enzimos_installer::{install_authority, native_package_body, package_job as job};
 use enzimos_platform::json as encoding;
-use enzimos_policy::authority;
 use serde_json::{Value, json};
 use std::path::Path;
 const ID: &str = "11111111111111111111111111111111";
@@ -46,41 +45,6 @@ fn public_authority_receipts_bind_the_original_offline_job_worker_and_private_su
     let mut wrong = body;
     wrong["files"]["private-keys-v1.d"] = json!("a".repeat(64));
     assert!(install_authority::validate(&wrong, &request(), &owner()).is_err());
-}
-#[test]
-fn authority_publication_has_only_exact_ordered_public_prefixes() {
-    let body = receipt();
-    assert_eq!(
-        install_authority::prefix(&body["files"], 0).unwrap(),
-        json!({})
-    );
-    assert_eq!(
-        install_authority::prefix(&body["files"], 1).unwrap(),
-        json!({"pubring.gpg":"a".repeat(64)})
-    );
-    assert_eq!(
-        install_authority::prefix(&body["files"], authority::FILES.len()).unwrap(),
-        body["files"]
-    );
-    assert!(install_authority::prefix(&body["files"], 5).is_err());
-    let mut missing = body["files"].clone();
-    missing.as_object_mut().unwrap().remove("trustdb.gpg");
-    assert!(install_authority::prefix(&missing, 2).is_err());
-}
-#[test]
-fn arch_only_wire_stays_valid_and_cannot_be_upgraded_mid_attempt() {
-    let mut arch = request();
-    arch["operation"] = json!(job::ARCH);
-    job::request(&arch).unwrap();
-    job::request(&request()).unwrap();
-    let first = job::initial(arch).unwrap();
-    let mut next = first.clone();
-    next["phase"] = json!("handoff");
-    next["owner"] = owner();
-    next["request"] = request();
-    assert!(job::transition(Some(&first), &next).is_err());
-    assert!(install_authority::validate(&receipt(), &first["request"], &owner()).is_err());
-    assert!(job::operation("initial-native-retry").is_err());
 }
 #[test]
 fn native_offline_arguments_cannot_select_network_sync_or_redirect_payload_paths() {

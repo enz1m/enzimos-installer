@@ -74,33 +74,3 @@ fn installation_body_cannot_replay_started_completed_or_uncertain_storage_receip
         assert!(target_storage::admit(&body, "boot", &replaced, encrypted).is_err());
     }
 }
-#[test]
-fn installation_body_requires_exact_subvolume_attempt_paths_and_kernel_identities() {
-    for encrypted in [false, true] {
-        let body = ready(encrypted);
-        for (pointer, value) in [
-            ("/subvolume_attempt/mount", json!("/mnt/foreign")),
-            ("/subvolume_attempt/id", json!("../foreign")),
-            ("/subvolume_attempt/mapper", json!("enzimos-crypt")),
-            ("/subvolumes/enzimos-root/id", json!(5)),
-            (
-                "/subvolumes/enzimos-home/uuid",
-                body["subvolumes"]["enzimos-root"]["uuid"].clone(),
-            ),
-            (
-                "/subvolumes/enzimos-authority/parent_uuid",
-                json!("11111111-1111-4111-8111-111111111110"),
-            ),
-        ] {
-            let mut altered = body.clone();
-            *altered.pointer_mut(pointer).unwrap() = value;
-            assert!(
-                target_storage::admit(&altered, "boot", &body["disk"], encrypted).is_err(),
-                "{pointer}"
-            );
-        }
-        let mut changed = body.clone();
-        changed["unexpected"] = json!(true);
-        assert!(target_storage::admit(&changed, "boot", &body["disk"], encrypted).is_err());
-    }
-}

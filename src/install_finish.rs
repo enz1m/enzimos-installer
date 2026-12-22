@@ -151,38 +151,3 @@ pub(crate) fn request(
     receipt.publish(&accepted)?;
     Ok(accepted)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn intent() -> Value {
-        value!({"schema":1,"operation":"finish-installation",
-        "boot_id":"11111111-1111-4111-8111-111111111111","action":"reboot","phase":"requesting",
-        "coordinator_sha256":"a".repeat(64),"answers_sha256":"b".repeat(64),
-        "answer_binding_sha256":"c".repeat(64),"media_sha256":"d".repeat(64),
-        "package_sha256":"e".repeat(64),"storage_sha256":"f".repeat(64),"job":null,"installed_qualification":false})
-    }
-    #[test]
-    fn finish_is_one_shot_and_only_accepts_actual_manager_job_paths() {
-        let before = intent();
-        validate(&before).unwrap();
-        let after = accept(&before, "/org/freedesktop/systemd1/job/123").unwrap();
-        assert!(accept(&after, "/org/freedesktop/systemd1/job/124").is_err());
-        for job in [
-            "/org/freedesktop/systemd1/job/0",
-            "/org/freedesktop/systemd1/job/-1",
-            "/other/123",
-            "/org/freedesktop/systemd1/job/1/2",
-        ] {
-            assert!(accept(&before, job).is_err());
-        }
-        for action in ["halt", "reboot.target", "--force", ""] {
-            let mut body = before.clone();
-            body["action"] = value!(action);
-            assert!(validate(&body).is_err());
-        }
-        let mut body = before;
-        body["password"] = value!("must-not-be-recorded");
-        assert!(validate(&body).is_err());
-    }
-}

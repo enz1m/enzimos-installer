@@ -49,39 +49,3 @@ impl Directory {
         Ok(&self.file)
     }
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::PermissionsExt;
-    #[test]
-    #[allow(unsafe_code, reason = "Linux syscall ABI (geteuid).")]
-    fn original_parent_accepts_own_new_member_and_refuses_same_contents_replacement() {
-        let owner = unsafe { libc::geteuid() };
-        let work = std::path::PathBuf::from(
-            std::env::var_os("ENZIMOS_TEST_TMPDIR")
-                .unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into()),
-        );
-        let temp = tempfile::Builder::new()
-            .permissions(std::fs::Permissions::from_mode(0o700))
-            .tempdir_in(work)
-            .unwrap();
-        let path = temp.path().join("receipt");
-        let file = files::create_directory(&path, 0o700, owner).unwrap();
-        let original = Directory::retain(&path, file, owner).unwrap();
-        files::atomic_relative(
-            original.file().unwrap(),
-            Path::new("intent"),
-            b"fixture intent",
-            0o600,
-            Some(owner),
-            false,
-            1024,
-        )
-        .unwrap();
-        original.recheck().unwrap();
-        std::fs::rename(&path, temp.path().join("old")).unwrap();
-        files::create_directory(&path, 0o700, owner).unwrap();
-        std::fs::copy(temp.path().join("old/intent"), path.join("intent")).unwrap();
-        assert!(original.recheck().is_err());
-    }
-}

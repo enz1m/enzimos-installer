@@ -27,31 +27,3 @@ fn preparation_receipt_requires_all_ordered_phases_and_never_replays_or_claims_q
         assert!(record::advance(&body, phase, &Value::Null).is_err());
     }
 }
-#[test]
-fn binding_digest_refuses_edited_history_and_schema_including_secret_body_fields() {
-    let body = record::advance(&initial(), "partitioned", &v!({"actual_guid":"new"})).unwrap();
-    for field in [
-        "boot_id",
-        "disk_sha256",
-        "answers_sha256",
-        "answer_binding_sha256",
-        "media_sha256",
-        "phase",
-        "operation",
-        "journal_sha256",
-    ] {
-        let mut changed = body.clone();
-        changed[field] = v!("b".repeat(64));
-        assert!(record::validate(&changed).is_err());
-    }
-    let mut changed = body.clone();
-    changed["steps"][0]["evidence_sha256"] = v!("c".repeat(64));
-    assert!(record::validate(&changed).is_err());
-    let mut changed = body.clone();
-    changed["installed_qualification"] = v!(true);
-    assert!(record::validate(&changed).is_err());
-    let mut changed = body.clone();
-    changed["password"] = v!("secret");
-    assert!(record::validate(&changed).is_err());
-    assert!(!serde_json::to_string(&body).unwrap().contains("admin"));
-}

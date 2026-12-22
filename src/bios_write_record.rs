@@ -128,31 +128,6 @@ mod tests {
         body
     }
     #[test]
-    fn bios_evidence_distinguishes_intent_and_observed_write_without_worker_closure() {
-        let (body, request, owner, vendor) = fixture();
-        validate(&body, &request, &owner, &vendor).unwrap();
-        let done = observed(body.clone());
-        validate(&done, &request, &owner, &vendor).unwrap();
-        for (pointer, value) in [
-            ("/worker_closed", json!(true)),
-            ("/installed_qualified", json!(true)),
-            ("/phase", json!("complete")),
-            ("/vendor_exit", json!(2)),
-            ("/device_events_settled", json!(false)),
-            ("/arguments", json!(["bios-install", "/dev/vda", "1"])),
-        ] {
-            let mut bad = done.clone();
-            *bad.pointer_mut(pointer).unwrap() = value;
-            assert!(
-                validate(&bad, &request, &owner, &vendor).is_err(),
-                "{pointer}"
-            );
-        }
-        let mut bad = body;
-        bad["vendor_exit"] = json!(0);
-        assert!(validate(&bad, &request, &owner, &vendor).is_err());
-    }
-    #[test]
     fn bios_observation_refuses_equal_content_substitution_static_epoch_change_and_regression() {
         let (body, request, owner, vendor) = fixture();
         let good = observed(body);

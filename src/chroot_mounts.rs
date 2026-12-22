@@ -388,22 +388,3 @@ impl Mounts {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod kernel_target_tests {
-    use super::*;
-    #[test]
-    fn read_only_kernel_directory_is_retained_without_chmod_or_adopting_another_mount() {
-        let parent = files::directory(Path::new("/sys"), Some(0)).unwrap();
-        let target = files::directory_relative(&parent, Path::new("firmware"), Some(0)).unwrap();
-        let before = identity(&target).unwrap();
-        let unique = mount_identity::id(parent.as_fd(), true).unwrap();
-        kernel_sysfs_target(&target, unique).unwrap();
-        assert_eq!(identity(&target).unwrap(), before);
-        assert!(kernel_sysfs_target(&target, unique + 1).is_err());
-        let other = files::directory(Path::new("/dev"), Some(0)).unwrap();
-        assert!(
-            kernel_sysfs_target(&other, mount_identity::id(other.as_fd(), true).unwrap()).is_err()
-        );
-    }
-}

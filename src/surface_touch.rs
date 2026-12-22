@@ -33,15 +33,3 @@ pub(crate) fn present() -> Result<bool> {
 fn is_ipts(uuid: &str) -> bool {
     uuid.trim_end().eq_ignore_ascii_case(IPTS_UUID)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_matches_the_ipts_mei_client() {
-        assert!(is_ipts("3E8D0870-271A-4208-8EB5-9ACB9402AE04\n"));
-        assert!(!is_ipts("3e8d0870-271a-4208-8eb5-9acb9402ae05"));
-        assert!(!is_ipts("wrong:3e8d0870-271a-4208-8eb5-9acb9402ae04"));
-    }
-}

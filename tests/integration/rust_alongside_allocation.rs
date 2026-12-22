@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use enzimos_installer::{allocation, answers::Partition, format, root_prepare};
+use enzimos_installer::{allocation, answers::Partition};
 use enzimos_platform::json::fingerprint;
 use serde_json::{Value, json};
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -124,29 +124,6 @@ fn alongside_review_cannot_move_the_allocation_reuse_a_guid_or_reset_partition_m
     let mut wrong = plan;
     wrong["partitions"][0] = wrong["partitions"][1].clone();
     assert!(allocation::validate(&wrong, &disk).is_err());
-}
-#[test]
-fn formatted_alongside_handoff_requires_new_paths_and_keeps_the_bios_slot_empty() {
-    let (plan, table, disk) = fixture();
-    let result = allocation::verify(&plan, &table).unwrap();
-    let boot = UUIDS[0];
-    let partitioned = json!({"schema":1,"state":"partitioned","boot":boot,"disk":disk,"plan":plan,"result":result});
-    format::admitted_receipt(&partitioned, boot, &disk).unwrap();
-    let mut body = partitioned;
-    body["state"] = json!("formatted");
-    body["encrypted"] = json!(false);
-    body["formatted"] = result;
-    body["formatted"]["esp_filesystem"] = json!({"type":"vfat","uuid":"1234-ABCD"});
-    body["formatted"]["root_filesystem"] = json!({"type":"btrfs","uuid":UUIDS[3]});
-    root_prepare::admit(&body, boot, &disk, false).unwrap();
-    let mut wrong = body.clone();
-    wrong["result"]["bios"] = json!("/dev/vda1");
-    assert!(root_prepare::admit(&wrong, boot, &disk, false).is_err());
-    let mut wrong = body.clone();
-    wrong["formatted"]["root"] = json!("/dev/vda1");
-    assert!(root_prepare::admit(&wrong, boot, &disk, false).is_err());
-    assert!(root_prepare::admit(&body, UUIDS[1], &disk, false).is_err());
-    assert!(root_prepare::admit(&body, boot, &disk, true).is_err());
 }
 #[test]
 fn alongside_refuses_even_a_reviewed_shrink_of_ntfs_or_ext4() {

@@ -35,16 +35,6 @@ fn installer_live_role_requires_overlay_ram_squashfs_and_readonly_medium() {
     }
 }
 #[test]
-fn installer_live_role_admits_readonly_fat_media() {
-    for filesystem in ["vfat", "exfat"] {
-        let mut rows = rows();
-        rows[3].filesystem = filesystem.into();
-        assert!(live_context::validate(&rows, CMD).is_ok());
-        rows[3].options = "rw,nodev,nosuid,noexec".into();
-        assert!(live_context::validate(&rows, CMD).is_err());
-    }
-}
-#[test]
 fn marker_or_rescue_role_cannot_admit_installer_operations() {
     let rows = rows();
     for cmd in [

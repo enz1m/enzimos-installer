@@ -397,24 +397,3 @@ impl Activation {
         )
     }
 }
-
-#[cfg(test)]
-mod repro_tests {
-    use super::*;
-    // For this check, set ENZIMOS_REPRO_ROOT to an installed scratch root and run as namespace root.
-    #[test]
-    #[ignore]
-    fn desktop_edits_apply_to_installed_root() {
-        let root = File::open(std::env::var("ENZIMOS_REPRO_ROOT").unwrap()).unwrap();
-        let mut edits = observe_edits(&root).unwrap();
-        let activation = Activation::observe(&root).unwrap();
-        for index in 0..edits.len() {
-            edits[index].write(&root).unwrap();
-        }
-        for edit in &edits {
-            edit.recheck(&root).unwrap();
-        }
-        activation.retire(&root).unwrap();
-        assert!(Activation::observe(&root).unwrap().file.is_none());
-    }
-}

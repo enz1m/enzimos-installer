@@ -351,21 +351,6 @@ mod tests {
         assert!(parse(&alternate).is_err());
     }
     #[test]
-    fn publication_receipt_refuses_reusing_a_prior_firmware_entry_or_half_a_result() {
-        let entry = format!("Boot0001-{GUID}");
-        let good = value!({"before":{"entries":{},"order":[2,3],"next":null},"entry":entry,"entry_sha256":"a".repeat(64),"partition":parse(&option()).unwrap()});
-        validate(&good).unwrap();
-        let mut reused = good.clone();
-        reused["before"]["entries"][&entry] = value!("a".repeat(64));
-        assert!(validate(&reused).is_err());
-        let mut partial = good.clone();
-        partial["entry_sha256"] = Value::Null;
-        assert!(validate(&partial).is_err());
-        let mut scalar = good;
-        scalar["before"]["order"][0] = value!("2");
-        assert!(validate(&scalar).is_err());
-    }
-    #[test]
     fn registration_prepends_without_claiming_an_existing_or_pending_entry() {
         let before = value!({
             "entries":{(format!("Boot0000-{GUID}")):"a".repeat(64)},

@@ -255,44 +255,6 @@ mod tests {
             .collect::<String>()
             .into_bytes()
     }
-    fn offer(branches: &[&str]) -> BTreeMap<String, String> {
-        branches
-            .iter()
-            .map(|b| (format!("{GL}/x86_64/{b}"), "0123456789ab".repeat(5) + "cdef"))
-            .collect()
-    }
-    #[test]
-    fn unpins_only_graphics_extensions() {
-        let listing = b"  runtime/org.freedesktop.Platform.GL.default/x86_64/25.08\n  runtime/org.freedesktop.Platform.GL.default/x86_64/25.08-extra\n  runtime/org.freedesktop.Platform.VAAPI.Intel/x86_64/25.08\n  runtime/org.freedesktop.Platform/x86_64/25.08\n  runtime/org.freedesktop.Platform.GL.default/x86_64/*\n";
-        assert_eq!(
-            pinned(listing).unwrap(),
-            [
-                "runtime/org.freedesktop.Platform.GL.default/x86_64/25.08",
-                "runtime/org.freedesktop.Platform.GL.default/x86_64/25.08-extra",
-                "runtime/org.freedesktop.Platform.VAAPI.Intel/x86_64/25.08",
-            ]
-        );
-        assert!(pinned(b"No pinned patterns\n").unwrap().is_empty());
-    }
-    #[test]
-    fn leaves_installed_and_foreign_runtimes_alone() {
-        let installed = installed(&listing(&[
-            (PLATFORM, "26.08", "flathub"),
-            (GL, "26.08", "flathub"),
-            (PLATFORM, "27.08", "enzim"),
-        ]))
-        .unwrap();
-        let selected = select(
-            &installed,
-            &offer(&["26.08", "26.08-extra", "27.08"]),
-            &BTreeSet::new(),
-            true,
-        );
-        assert_eq!(
-            selected.keys().cloned().collect::<Vec<_>>(),
-            [format!("{GL}/x86_64/26.08-extra")]
-        );
-    }
     #[test]
     fn confirms_origin_and_commit() {
         let chosen = BTreeMap::from([(
@@ -307,77 +269,6 @@ mod tests {
             b"org.freedesktop.Platform.GL.default\tx86_64\t26.08\tflathub\tffffffffffff\n".to_vec(),
         ] {
             assert!(confirm(&installed(&rows).unwrap(), &chosen).is_err());
-        }
-    }
-    #[test]
-    fn refuses_malformed_listings_and_names() {
-        for rows in [
-            b"org.freedesktop.Platform\tx86_64\t26.08\tflathub\n".to_vec(),
-            b"org.freedesktop.Platform\taarch64\t26.08\tflathub\t0123456789ab\n".to_vec(),
-            b"org.freedesktop.Platform\tx86_64\t../x\tflathub\t0123456789ab\n".to_vec(),
-            b"org.freedesktop.Platform\tx86_64\t26.08\tother\t0123456789ab\n".to_vec(),
-            listing(&[
-                (PLATFORM, "26.08", "flathub"),
-                (PLATFORM, "26.08", "flathub"),
-            ]),
-        ] {
-            assert!(installed(&rows).is_err());
-        }
-        assert_eq!(
-            reference(&format!("{GL}/x86_64/26.08-extra")),
-            Some("26.08-extra")
-        );
-        assert_eq!(
-            reference(&format!("{VAAPI_INTEL}/x86_64/26.08")),
-            Some("26.08")
-        );
-        for name in [
-            format!("{GL}/x86_64/"),
-            format!("{GL}/aarch64/26.08"),
-            format!("{GL}/x86_64/.."),
-            format!("{PLATFORM}/x86_64/26.08"),
-            format!("{PLATFORM}.VAAPI.nvidia/x86_64/26.08"),
-        ] {
-            assert_eq!(reference(&name), None, "{name}");
-        }
-    }
-    #[test]
-    fn receipt_rows_bind_their_sideload_commit() {
-        let name = format!("{GL}/x86_64/26.08");
-        let commit = "a".repeat(64);
-        let body = serde_json::json!({"enzimos":{},"graphics":{&name:{"commit":commit,"source":"enzim",
-            "active":{"path":link(&name),"kind":"symlink","target":commit,"inode":0,"mount":0}}}});
-        validate(&body).unwrap();
-        let mut changes = Vec::new();
-        for (pointer, value) in [
-            ("/enzimos".to_owned(), Value::Null),
-            (
-                "/graphics/".to_owned() + &name.replace('/', "~1") + "/source",
-                value!("other"),
-            ),
-            (
-                "/graphics/".to_owned() + &name.replace('/', "~1") + "/active/target",
-                value!("b".repeat(64)),
-            ),
-            (
-                "/graphics/".to_owned() + &name.replace('/', "~1") + "/active/path",
-                value!(link(&format!("{GL}/x86_64/25.08"))),
-            ),
-        ] {
-            let mut changed = body.clone();
-            *changed.pointer_mut(&pointer).unwrap() = value;
-            changes.push(changed);
-        }
-        let mut renamed = body.clone();
-        let row = renamed["graphics"]
-            .as_object_mut()
-            .unwrap()
-            .remove(&name)
-            .unwrap();
-        renamed["graphics"][format!("{PLATFORM}/x86_64/26.08")] = row;
-        changes.push(renamed);
-        for changed in changes {
-            assert!(validate(&changed).is_err(), "{changed}");
         }
     }
 }

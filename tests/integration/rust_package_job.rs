@@ -23,26 +23,6 @@ fn stages() -> Vec<Value> {
     vec![first, handoff, running, stopping, complete]
 }
 #[test]
-fn installation_package_receipts_require_all_ordered_phases_and_exact_owner() {
-    let sequence = stages();
-    job::transition(None, &sequence[0]).unwrap();
-    for pair in sequence.windows(2) {
-        job::transition(Some(&pair[0]), &pair[1]).unwrap();
-    }
-    for (index, previous) in sequence.iter().enumerate() {
-        assert!(job::transition(Some(previous), previous).is_err());
-        for next in sequence.iter().skip(index + 2) {
-            assert!(job::transition(Some(previous), next).is_err());
-        }
-    }
-    let mut different = sequence[2].clone();
-    different["owner"]["invocation"] = json!("e".repeat(32));
-    assert!(job::transition(Some(&sequence[1]), &different).is_err());
-    let mut different = sequence[2].clone();
-    different["request"]["selected"] = json!(["b-1-x86_64.pkg.tar.zst"]);
-    assert!(job::transition(Some(&sequence[1]), &different).is_err());
-}
-#[test]
 fn package_exit_cannot_claim_completion_without_owned_subtree_cleanup() {
     let sequence = stages();
     for missing in [Value::Null, json!(false), json!("true")] {

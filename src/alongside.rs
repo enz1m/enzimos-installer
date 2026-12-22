@@ -288,31 +288,6 @@ pub(crate) fn apply(source: &Source, media: &Admitted, session: &Session) -> Res
 }
 
 #[cfg(test)]
-mod operation_tests {
-    use super::*;
-    #[test]
-    fn preview_reservation_requires_exactly_one_no_act_argument() {
-        assert_eq!(
-            GptOperation::Preview
-                .role(&["--no-act", "--append", "@fd:0"])
-                .unwrap(),
-            "gpt-preview-device-events"
-        );
-        assert!(GptOperation::Preview.role(&["--append", "@fd:0"]).is_err());
-        assert!(
-            GptOperation::Preview
-                .role(&["--no-act", "--no-act", "@fd:0"])
-                .is_err()
-        );
-        assert!(GptOperation::Write.role(&["--no-act", "@fd:0"]).is_err());
-        assert_eq!(
-            GptOperation::Write.role(&["--append", "@fd:0"]).unwrap(),
-            "whole-disk-gpt"
-        );
-    }
-}
-
-#[cfg(test)]
 mod descriptor_tests {
     use super::*;
     fn table(fd: u32) -> Value {

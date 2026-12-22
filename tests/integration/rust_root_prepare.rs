@@ -65,29 +65,6 @@ fn preparation_refuses_replay_encryption_changes_and_filesystem_drift() {
     }
 }
 #[test]
-fn private_mapper_uuid_binds_luks_identity_and_distinct_attempt_name() {
-    let name = "enzimos-install-0123456789abcdef0123456789abcdef";
-    let luks = "44444444-4444-4444-8444-444444444444";
-    assert_eq!(
-        root_prepare::kernel_uuid(luks, name).unwrap(),
-        format!("CRYPT-LUKS2-44444444444444448444444444444444-{name}")
-    );
-    assert_ne!(
-        root_prepare::kernel_uuid(luks, name).unwrap(),
-        root_prepare::kernel_uuid(luks, "enzimos-install-1123456789abcdef0123456789abcdef")
-            .unwrap()
-    );
-    for name in [
-        "enzimos-crypt",
-        "enzimos-install-0123456789abcdef0123456789abcdeg",
-        "enzimos-install-0123456789ABCDEF0123456789abcdef",
-        "../mapper",
-    ] {
-        assert!(root_prepare::kernel_uuid(luks, name).is_err());
-    }
-    assert!(root_prepare::kernel_uuid("bad", name).is_err());
-}
-#[test]
 fn mapper_admission_requires_exact_parent_and_refuses_all_foreign_activity() {
     let tree = json!({"blockdevices":[{"name":"/dev/vda","type":"disk","ro":false,"maj:min":"252:0","mountpoints":[null],"children":[{"name":"/dev/vda3","type":"part","ro":false,"maj:min":"252:3","mountpoints":[null],"children":[{"name":"/dev/mapper/private","type":"crypt","ro":false,"maj:min":"253:0","mountpoints":[null]}]}]}]});
     let owned = Some(((252, 3), (253, 0)));

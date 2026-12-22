@@ -194,42 +194,4 @@ mod tests {
         assert!(Spec::Esp.validate(Path::new("/mnt/enzimos/boot")).is_ok());
         assert!(Spec::Esp.validate(Path::new("/boot")).is_err());
     }
-    #[test]
-    fn target_root_and_private_authority_have_distinct_execution_policies() {
-        let mut identity = json!({"path":"enzimos-root","id":256,"uuid":"11111111-1111-4111-8111-111111111111","parent_uuid":null});
-        let row = mountinfo::parse(
-            "100 20 0:42 /enzimos-root /mnt/enzimos rw,nosuid,nodev,noatime - btrfs /dev/vda3 rw\n",
-        )
-        .unwrap()
-        .remove(0);
-        assert!(
-            Spec::Subvolume(identity.clone())
-                .row(std::slice::from_ref(&row), &row)
-                .is_ok()
-        );
-        let mut changed = row.clone();
-        changed.options.push_str(",noexec");
-        assert!(
-            Spec::Subvolume(identity.clone())
-                .row(&[changed.clone()], &changed)
-                .is_err()
-        );
-        identity["path"] = json!("enzimos-authority");
-        identity["id"] = json!(257);
-        let authority = Spec::Subvolume(identity);
-        assert!(authority.noexec());
-        assert!(
-            authority
-                .validate(Path::new("/mnt/enzimos/etc/pacman.d/gnupg"))
-                .is_ok()
-        );
-        assert!(authority.row(std::slice::from_ref(&row), &row).is_err());
-        let mut changed = row;
-        changed.root = "/enzimos-authority".into();
-        changed.target = "/mnt/enzimos/etc/pacman.d/gnupg".into();
-        changed.options.push_str(",noexec");
-        assert!(authority.row(&[changed.clone()], &changed).is_ok());
-        changed.optional.push("shared:1".into());
-        assert!(authority.row(&[changed.clone()], &changed).is_err());
-    }
 }

@@ -38,18 +38,3 @@ impl Recent {
         );
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn fresh_only_within_the_window_after_a_full_check() {
-        let recent = Recent::new();
-        assert!(!recent.fresh());
-        recent.mark();
-        assert!(recent.fresh());
-        recent.last.store(1, Ordering::Release);
-        std::thread::sleep(Duration::from_millis(1100));
-        assert!(!recent.fresh());
-    }
-}

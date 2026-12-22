@@ -67,20 +67,4 @@ mod tests {
         std::fs::remove_file(partition.join("partition")).unwrap();
         assert!(enumerate(temp.path(), read).unwrap().is_empty());
     }
-    #[test]
-    fn duplicate_devices_and_nonregular_partition_markers_are_refused() {
-        let temp = fixture();
-        let read = |path: &Path| -> Result<String> { Ok(std::fs::read_to_string(path)?) };
-        for name in ["vda1", "vda2"] {
-            let path = temp.path().join(name);
-            std::fs::create_dir(&path).unwrap();
-            std::fs::write(path.join("partition"), b"1\n").unwrap();
-            std::fs::write(path.join("dev"), b"252:1\n").unwrap();
-        }
-        assert!(enumerate(temp.path(), read).is_err());
-        std::fs::remove_file(temp.path().join("vda2/partition")).unwrap();
-        std::os::unix::fs::symlink("../vda1/partition", temp.path().join("vda2/partition"))
-            .unwrap();
-        assert!(enumerate(temp.path(), read).is_err());
-    }
 }

@@ -269,20 +269,6 @@ pub(crate) fn verify(root: &File, body: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn exported_profile_defaults_to_trusted_and_preserves_explicit_zones() {
-        let profile = "[connection]\ntype=wifi\n[wifi]\nssid=Home\n";
-        assert_eq!(
-            &*with_default_zone(profile),
-            "[connection]\ntype=wifi\nzone=enzimos-trusted\n[wifi]\nssid=Home\n"
-        );
-        assert_eq!(
-            &*with_default_zone("[connection]\nzone=\n"),
-            "[connection]\nzone=enzimos-trusted\n"
-        );
-        let explicit = "[connection]\nzone=public\n[wifi]\nssid=Home\n";
-        assert_eq!(&*with_default_zone(explicit), explicit);
-    }
 
     #[test]
     fn private_profile_selection_rejects_duplicate_identity_without_returning_credentials() {

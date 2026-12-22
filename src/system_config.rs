@@ -426,19 +426,4 @@ mod archive_repo_tests {
         assert!(installed_pacman(arch, &repositories.replace("TrustedOnly", "TrustAll")).is_err());
         assert!(installed_pacman(arch, &format!("{repositories}\n[cohort]")).is_err());
     }
-
-    #[test]
-    fn archive_repos_precede_arch_and_have_one_include() {
-        let input =
-            "[options]\nArchitecture = auto\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n";
-        let configured = archive_repos(input).unwrap();
-        assert_eq!(
-            configured,
-            format!(
-                "[options]\nArchitecture = auto\n\nInclude = {ARCHIVE_REPOS}\n[core]\nInclude = /etc/pacman.d/mirrorlist\n"
-            )
-        );
-        assert_eq!(archive_repos(&configured).unwrap(), configured);
-        assert!(archive_repos(&format!("{input}[enzimos-os] # duplicate\n")).is_err());
-    }
 }

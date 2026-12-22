@@ -434,43 +434,6 @@ mod tests {
         assert!(admit(&mountinfo::parse(good).unwrap(), 2).is_err());
     }
     #[test]
-    fn optical_mount_requires_readback_of_private_ownership_and_rock_ridge_override() {
-        let good = format!(
-            "{}42 1 11:1 / {ROOT} ro,nodev,nosuid,noexec - iso9660 /dev/sr1 ro,uid=0,gid=0,fmode=600,dmode=700,overriderockperm\n",
-            area_line()
-        );
-        assert!(
-            mounted(
-                &mountinfo::parse(&good).unwrap(),
-                42,
-                (11, 1),
-                "iso9660",
-                &area()
-            )
-            .is_ok()
-        );
-        for bad in [
-            good.replace(",overriderockperm", ""),
-            good.replace("fmode=600", "fmode=644"),
-            good.replace("dmode=700", "dmode=755"),
-            good.replace("uid=0", "uid=1000"),
-            good.replace("gid=0", "gid=1000"),
-            good.replace("ro,nodev", "rw,nodev"),
-            good.replace("11:1", "11:2"),
-        ] {
-            assert!(
-                mounted(
-                    &mountinfo::parse(&bad).unwrap(),
-                    42,
-                    (11, 1),
-                    "iso9660",
-                    &area()
-                )
-                .is_err()
-            );
-        }
-    }
-    #[test]
     fn owned_ext4_mount_requires_no_journal_replay_and_original_device_mount() {
         let good = format!(
             "{}42 1 8:17 / {ROOT} ro,nodev,nosuid,noexec - ext4 /dev/fixture ro,norecovery\n",

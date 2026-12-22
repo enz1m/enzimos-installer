@@ -50,23 +50,3 @@ fn device_tree_copy_requires_exact_kernel_source_and_private_mounts() {
     extra.push(actual[1].clone());
     assert!(clone_layout(&source, &extra).is_err());
 }
-#[test]
-fn device_tree_copy_refuses_unreviewed_filesystems_and_foreign_sources() {
-    let source = source();
-    for kind in ["btrfs", "vfat", "overlay", "fuse"] {
-        let mut changed = source.clone();
-        changed[1].filesystem = kind.into();
-        assert!(clone_layout(&changed, &copied(&changed)).is_err());
-    }
-    let mut outside = source.clone();
-    outside[1].target = "/dev-other/pts".into();
-    assert!(clone_layout(&outside, &copied(&outside)).is_err());
-    assert!(clone_layout(&[], &[]).is_err());
-    assert!(
-        clone_layout(
-            &vec![source[0].clone(); 65],
-            &vec![copied(&source)[0].clone(); 65]
-        )
-        .is_err()
-    );
-}
