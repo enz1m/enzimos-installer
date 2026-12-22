@@ -37,13 +37,24 @@ fn typed_answers_refuse_overwrites_injection_and_conflicting_installation_choice
     assert!(answers::parse(&[b'x'; answers::MAX_FILE + 1]).is_err());
 }
 #[test]
-fn secure_boot_requires_a_saved_recovery_key_on_both_layouts() {
-    let recovery = ["cbdefghi"; 8].join("-");
+fn encrypted_installs_take_a_recovery_key_and_secure_boot_requires_one() {
+    let recovery = ["ABCD"; 6].join("-");
     let opt_in = format!("ENZIMOS_SECURE_BOOT=yes\nENZIMOS_RECOVERY_KEY={recovery}\n");
     let parsed = answer(&format!("{BASE}{opt_in}")).unwrap();
     assert!(parsed.secure_boot);
     assert!(!parsed.review().to_string().contains(&recovery));
     assert!(answer(&format!("{BASE}ENZIMOS_SECURE_BOOT=yes\n")).is_err());
+    let plain = answer(&format!("{BASE}ENZIMOS_RECOVERY_KEY={recovery}\n")).unwrap();
+    assert_eq!(plain.recovery_key.unwrap().as_str(), recovery);
+    let made = enzimos_installer::recovery_key::generate().unwrap();
+    assert!(enzimos_installer::recovery_key::valid(&made));
+    for refused in [
+        "ABCD-ABCD",
+        &recovery.to_lowercase(),
+        &recovery.replace('A', "I"),
+    ] {
+        assert!(answer(&format!("{BASE}ENZIMOS_RECOVERY_KEY={refused}\n")).is_err());
+    }
     let digest = "a".repeat(64);
     let alongside = format!("ENZIMOS_PARTITION_MODE=alongside\nENZIMOS_PARTITION_PLAN={digest}\n");
     assert!(answer(&format!("{BASE}{alongside}")).is_ok());
@@ -89,7 +100,7 @@ fn generated_storage_and_boot_configuration_preserve_independent_roles_and_encry
     assert!(result.root_options.contains("console=ttyS0,115200n8"));
     assert!(result.hooks.contains("sd-encrypt"));
     assert!(config::render(&a, fs, "A123-B456", None, "").is_err());
-    let recovery = ["cbdefghi"; 8].join("-");
+    let recovery = ["ABCD"; 6].join("-");
     let signed = answer(&format!(
         "{BASE}ENZIMOS_SECURE_BOOT=yes\nENZIMOS_RECOVERY_KEY={recovery}\n"
     ))

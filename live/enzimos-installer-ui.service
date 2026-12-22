@@ -10,6 +10,7 @@ StartLimitIntervalSec=120
 StartLimitBurst=4
 [Service]
 User=enzimos-live
+LimitCORE=0
 PAMName=login
 TTYPath=/dev/tty1
 StandardInput=tty-fail

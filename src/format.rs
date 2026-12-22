@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Format only the exact partitions from this boot's successful native erase.
-use crate::{answer_source::Source, disk_guard::Disk, erase};
+use crate::{answer_source::Source, disk_guard::Disk, erase, recovery_key};
 use enzimos_platform::{Error, Result, files, json, memfile, mount_identity, process, require};
 use enzimos_policy::{block, topology};
 use serde_json::{Value, json as value};
@@ -245,7 +245,7 @@ impl PartitionFile {
             disk,
             "/usr/bin/cryptsetup",
             &["token", "import", "--json-file", "-", "@fd:0"],
-            br#"{"type":"systemd-recovery","keyslots":["1"]}"#,
+            recovery_key::TOKEN,
             Duration::from_secs(60),
         )?;
         self.run(

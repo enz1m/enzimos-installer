@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Console prompts collect bounded data; the native coordinator owns execution.
-use crate::{answer_source::Source, answer_transport, answers, install_coordinator};
+use crate::{answer_source::Source, answer_transport, answers, install_coordinator, recovery_key};
 use enzimos_platform::{Error, Result, require};
 use serde_json::Value;
 use std::{
@@ -96,20 +96,6 @@ fn secret(file: &mut File, prompt: &str) -> Result<Zeroizing<String>> {
         writeln!(file, "Empty or not matching, try again.")?;
     }
 }
-fn recovery_key() -> Result<Zeroizing<String>> {
-    let mut random = Zeroizing::new([0u8; 32]);
-    File::open("/dev/urandom")?.read_exact(&mut *random)?;
-    let modhex = b"cbdefghijklnrtuv";
-    let mut key = Zeroizing::new(String::with_capacity(71));
-    for (index, byte) in random.iter().copied().enumerate() {
-        if index > 0 && index % 4 == 0 {
-            key.push('-');
-        }
-        key.push(char::from(modhex[usize::from(byte >> 4)]));
-        key.push(char::from(modhex[usize::from(byte & 15)]));
-    }
-    Ok(key)
-}
 
 fn encode(values: &answers::Values) -> Result<Zeroizing<Vec<u8>>> {
     let mut body = Zeroizing::new(Vec::new());
@@ -202,6 +188,16 @@ pub fn install(serial: bool) -> Result<Value> {
             "ENZIMOS_PASSPHRASE".into(),
             secret(&mut tty, "Disk encryption passphrase")?,
         );
+        let key = recovery_key::generate()?;
+        writeln!(
+            tty,
+            "Recovery key, in case you forget the passphrase: {}\nWrite it down and keep it away from this computer.",
+            key.as_str()
+        )?;
+        ask(&mut tty, "Press Enter to continue", "", false)?;
+        // The key must not stay on the console or in what can be scrolled back.
+        write!(tty, "\x1b[H\x1b[2J\x1b[3J")?;
+        values.insert("ENZIMOS_RECOVERY_KEY".into(), key);
     }
     let use_shim = if enzimos_policy::secure_boot::enforcing_shim()? {
         let choice = ask(
@@ -223,16 +219,7 @@ pub fn install(serial: bool) -> Result<Value> {
             encrypt.as_str() == "yes",
             "Secure Boot requires disk encryption",
         )?;
-        let key = recovery_key()?;
-        writeln!(
-            tty,
-            "Save this disk recovery key outside the computer: {}",
-            key.as_str()
-        )?;
-        let saved = ask(&mut tty, "Type yes after saving the key", "", false)?;
-        require(saved.as_str() == "yes", "disk recovery key not confirmed")?;
         values.insert("ENZIMOS_SECURE_BOOT".into(), Zeroizing::new("yes".into()));
-        values.insert("ENZIMOS_RECOVERY_KEY".into(), key);
     }
     values.insert("ENZIMOS_ENCRYPT".into(), encrypt);
     values.insert(

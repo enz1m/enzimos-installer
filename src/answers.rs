@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Answer files are bounded data, never shell input. Secrets stay in zeroed memory.
+use crate::recovery_key;
 use enzimos_platform::{Error, Result, require};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -184,20 +185,12 @@ impl Answers {
         let secret = take(&mut values, "ENZIMOS_PASSPHRASE", Some(""))?;
         let recovery = take(&mut values, "ENZIMOS_RECOVERY_KEY", Some(""))?;
         require(
-            if secure_boot {
-                recovery.len() == 71
-                    && recovery != secret
-                    && recovery.bytes().enumerate().all(|(index, byte)| {
-                        if index % 9 == 8 {
-                            byte == b'-'
-                        } else {
-                            b"cbdefghijklnrtuv".contains(&byte)
-                        }
-                    })
+            if recovery.is_empty() {
+                !secure_boot
             } else {
-                recovery.is_empty()
+                encrypted && recovery != secret && recovery_key::valid(&recovery)
             },
-            "Secure Boot installation needs a saved recovery key",
+            "recovery key choice differs",
         )?;
         require(
             (encrypted && !secret.is_empty() && secret.len() <= 1000)
@@ -305,7 +298,7 @@ impl Answers {
             encrypted,
             secure_boot,
             passphrase: if encrypted { Some(secret) } else { None },
-            recovery_key: if secure_boot { Some(recovery) } else { None },
+            recovery_key: (!recovery.is_empty()).then_some(recovery),
             timezone,
             locale,
             keymap,

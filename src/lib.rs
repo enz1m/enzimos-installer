@@ -30,6 +30,7 @@ mod flatpak_media;
 mod flatpak_tools;
 mod flatpak_verify;
 pub mod format;
+pub mod recovery_key;
 pub mod install_authority;
 mod install_bios_caller;
 pub mod install_boot;
