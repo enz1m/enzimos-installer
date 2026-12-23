@@ -78,6 +78,26 @@ def caps(out):
         save(image.resize((size, size), Image.LANCZOS), out / f"caps-{size}.png")
 
 
+def switches(out):
+    # What the disk prompt can switch to: a key, and a field with hidden characters.
+    for size in SMALL_TIERS:
+        s = size * SUPER
+        line = max(SUPER, round(s * 0.095))
+        image = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(image)
+        draw.ellipse([.46 * s, .06 * s, .94 * s, .54 * s], outline=PAPER, width=line)
+        draw.line([(.53 * s, .47 * s), (.10 * s, .90 * s)], fill=PAPER, width=line)
+        draw.line([(.12 * s, .88 * s), (.27 * s, .97 * s)], fill=PAPER, width=line)
+        draw.line([(.28 * s, .72 * s), (.43 * s, .84 * s)], fill=PAPER, width=line)
+        save(image.resize((size, size), Image.LANCZOS), out / f"key-{size}.png")
+        image = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(image)
+        draw.rounded_rectangle([.04 * s, .24 * s, .96 * s, .76 * s], .10 * s, outline=PAPER, width=line)
+        for x in (.29, .50, .71):
+            draw.ellipse([(x - .05) * s, .45 * s, (x + .05) * s, .55 * s], fill=PAPER)
+        save(image.resize((size, size), Image.LANCZOS), out / f"hidden-{size}.png")
+
+
 def field_boxes(out):
     # Nine-slice sources: the script crops corners of RADIUS and stretches the
     # one-pixel middle row and column.
@@ -107,6 +127,7 @@ def main():
     lockups(brand, out)
     chips(out)
     caps(out)
+    switches(out)
     field_boxes(out)
     pixels(out)
 

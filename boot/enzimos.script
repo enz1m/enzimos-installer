@@ -1,6 +1,7 @@
 # The stacked enzimOS lockup in ink on paper above a square ink bar. The disk
 # prompt keeps the lockup and shows typed characters as grain chips, which
-# crumble away when the disk does not unlock.
+# crumble away when the disk does not unlock. When the disk has a recovery key,
+# Tab switches between that field and one for each group of the key.
 Window.SetBackgroundTopColor(0.945, 0.941, 0.933);
 Window.SetBackgroundBottomColor(0.945, 0.941, 0.933);
 
@@ -17,6 +18,9 @@ lockup=Sprite(); track=Sprite(); fill=Sprite(); seek=Sprite();
 hint=Sprite(); status=Sprite(); caps=Sprite(); caps_label=Sprite(); key_back=Sprite(); key_label=Sprite();
 for (i=0;i<9;i++) box[i]=Sprite();
 for (i=0;i<max_chips;i++) chip[i]=Sprite();
+switch_back=Sprite(); switch_icon=Sprite(); switch_label=Sprite();
+for (i=0;i<64;i++) letter[i]=Sprite();
+for (i=0;i<72;i++) part_of_group[i]=Sprite();
 
 W=0; H=0; u=0; lockup_h=0; lockup_w=0; bar_x=0; bar_y=0; bar_w=0; bar_h=0;
 field_x=0; field_y=0; field_w=0; field_h=0; text_y=0; row_y=0;
@@ -30,6 +34,13 @@ retry=0; kind="passphrase"; pin_refused=0;
 status_text=""; status_error=0; status_image=0; keymap="";
 check_start=0; crumble_start=-1; crumble_count=0; field_error=0;
 caps_known=1;
+# Letters and digits of the recovery key. No group means that Tab does nothing.
+recovery="recovery:none"; groups=0; group_size=0; key_letters=""; key_view=0; key_base=0; key_typed=""; key_failed=0;
+group_w=0; group_h=0; group_gap=0; group_x=0; group_columns=1; group_normal=0; group_error=0;
+glyph[""]=0; glyph_px=0; shown_letters=0; lift=0; lift_to=0; lockup_y=0; note_until=-1;
+switch_ready=0; switch_on=-1; label_right=0; label_y=0; keymap_w=0;
+# A tab as it arrives, since these strings know no escape for it.
+tab="	"; tabs_seen=0; tab_bullets=0;
 # The startup menu stays hidden unless Space is held as the computer starts.
 # A restart is the moment to hold it; a boot still running after a minute
 # gets the same advice in case it never finishes. Shutdowns and offline
@@ -41,12 +52,12 @@ fun pick(tiers,count,size) {
     for (i=0;i<count;i++) if (tiers[i]>=size) return tiers[i];
     return tiers[count-1];
 }
-fun nine(source,r) {
+fun nine(source,r,w,h) {
     # Corners keep their pixels; the one-pixel middle row and column stretch.
     part[0]=source.Crop(0,0,r,r); part[1]=source.Crop(r,0,1,r); part[2]=source.Crop(r+1,0,r,r);
     part[3]=source.Crop(0,r,r,1); part[4]=source.Crop(r,r,1,1); part[5]=source.Crop(r+1,r,r,1);
     part[6]=source.Crop(0,r+1,r,r); part[7]=source.Crop(r,r+1,1,r); part[8]=source.Crop(r+1,r+1,r,r);
-    inner_w=field_w-2*r; inner_h=field_h-2*r;
+    inner_w=w-2*r; inner_h=h-2*r;
     part[1]=part[1].Scale(inner_w,r); part[7]=part[7].Scale(inner_w,r);
     part[3]=part[3].Scale(r,inner_h); part[5]=part[5].Scale(r,inner_h);
     part[4]=part[4].Scale(inner_w,inner_h);
@@ -71,7 +82,7 @@ fun layout() {
     source=load("lockup-"+pick(lockup_tier,4,lockup_h)+".png");
     lockup_w=Math.Int(source.GetWidth()*lockup_h/source.GetHeight());
     lockup.SetImage(source.Scale(lockup_w,lockup_h));
-    lockup.SetPosition(Math.Int((W-lockup_w)/2),Math.Int(H/2-u*0.33),2);
+    lockup_y=Math.Int(H/2-u*0.33); lift=0; lockup.SetPosition(Math.Int((W-lockup_w)/2),lockup_y,2);
     bar_w=Math.Int(u*0.395); bar_h=Math.Max(4,Math.Int(u*0.0095+0.5));
     bar_x=Math.Int((W-bar_w)/2); bar_y=Math.Int(H/2+u*0.09);
     track.SetImage(track_image.Scale(bar_w,bar_h)); track.SetPosition(bar_x,bar_y,2);
@@ -82,8 +93,8 @@ fun layout() {
     field_x=bar_x; field_y=Math.Int(H/2+u*0.10);
     text_y=Math.Int(H/2+u*0.062); row_y=Math.Int(H/2+u*0.176);
     if (H<1300) tier=0; else if (H<1800) tier=1; else tier=2;
-    box_normal=nine(load("field-"+tier+".png"),box_radius[tier]);
-    box_error=nine(load("field-error-"+tier+".png"),box_radius[tier]);
+    box_normal=nine(load("field-"+tier+".png"),box_radius[tier],field_w,field_h);
+    box_error=nine(load("field-error-"+tier+".png"),box_radius[tier],field_w,field_h);
     r=box_radius[tier];
     xs[0]=0; xs[1]=r; xs[2]=field_w-r; ys[0]=0; ys[1]=r; ys[2]=field_h-r;
     for (i=0;i<9;i++) box[i].SetPosition(field_x+xs[i%3],field_y+ys[Math.Int(i/3)],4);
@@ -95,7 +106,26 @@ fun layout() {
     caps_image=load("caps-"+pick(small_tier,3,small_px)+".png").Scale(small_px,small_px);
     status_image=0; key_ready=0; caps_text=0; fill_px=-1; caps_on=-1; key_on=-1;
     hint_image=0; hint_px=Math.Int(u*0.017+0.5);
+    if (groups) layout_groups();
 }
+fun layout_groups() {
+    # One row of short groups, or two rows of long ones.
+    if (H<1300) tier=0; else if (H<1800) tier=1; else tier=2;
+    r=box_radius[tier];
+    if (groups>6) group_columns=groups/2; else group_columns=groups;
+    group_h=field_h; group_gap=Math.Int(u*0.014);
+    group_w=Math.Int(u*(0.022+0.0195*group_size));
+    group_x=Math.Int((W-group_columns*group_w-(group_columns-1)*group_gap)/2);
+    group_normal=nine(load("field-"+tier+".png"),r,group_w,group_h);
+    group_error=nine(load("field-error-"+tier+".png"),r,group_w,group_h);
+    xs[0]=0; xs[1]=r; xs[2]=group_w-r; ys[0]=0; ys[1]=r; ys[2]=group_h-r;
+    for (g=0;g<groups;g++) for (n=0;n<9;n++)
+        part_of_group[g*9+n].SetPosition(group_left(g)+xs[n%3],group_top(g)+ys[Math.Int(n/3)],4);
+    glyph=[]; glyph_px=Math.Int(u*0.024+0.5); switch_ready=0; key_ready=0;
+}
+fun group_row(g) {return Math.Int(g/group_columns);}
+fun group_left(g) {return group_x+(g%group_columns)*(group_w+group_gap);}
+fun group_top(g) {return field_y+group_row(g)*(group_h+group_gap);}
 layout();
 
 fun show_box(on) {
@@ -121,18 +151,76 @@ fun show_keymap(on) {
     # Sprites repaint whenever they are set, so only changes touch them.
     if (keymap=="") on=0;
     if (on==key_on && key_ready) return;
-    key_on=on;
+    key_on=on; switch_ready=0;
     if (!on) {key_back.SetOpacity(0); key_label.SetOpacity(0); return;}
     if (!key_ready) {
         label=text(keymap,small_px,0.945,0.941,0.933);
         pad=Math.Int(small_px*0.55);
         key_label.SetImage(label);
         key_back.SetImage(ink_image.Scale(label.GetWidth()+2*pad,label.GetHeight()+pad));
-        key_back.SetPosition(field_x+field_w-label.GetWidth()-2*pad,row_y,5);
+        key_back.SetPosition(label_right-label.GetWidth()-2*pad,label_y,5);
+        keymap_w=label.GetWidth()+2*pad;
         key_ready=1;
-        key_label.SetPosition(field_x+field_w-pad-label.GetWidth(),row_y+Math.Int(pad/2),6);
+        key_label.SetPosition(label_right-pad-label.GetWidth(),label_y+Math.Int(pad/2),6);
     }
     key_back.SetOpacity(1); key_label.SetOpacity(1);
+}
+# The key that changes to the recovery key's fields and back, left of the keymap.
+fun show_switch(on) {
+    if (!groups) on=0;
+    if (on==switch_on && switch_ready) return;
+    switch_on=on;
+    if (on && !switch_ready) {
+        label=text("Tab",small_px,0.945,0.941,0.933);
+        pad=Math.Int(small_px*0.55); size=label.GetHeight();
+        if (key_view) name="hidden-"; else name="key-";
+        wide=size+Math.Int(pad*0.8)+label.GetWidth()+2*pad;
+        right=label_right;
+        if (keymap!="") right=right-keymap_w-Math.Int(small_px*0.5);
+        switch_back.SetImage(ink_image.Scale(wide,size+pad));
+        switch_icon.SetImage(load(name+pick(small_tier,3,size)+".png").Scale(size,size));
+        switch_label.SetImage(label);
+        switch_back.SetPosition(right-wide,label_y,5);
+        switch_icon.SetPosition(right-wide+pad,label_y+Math.Int(pad/2),6);
+        switch_label.SetPosition(right-pad-label.GetWidth(),label_y+Math.Int(pad/2),6);
+        switch_ready=1;
+    }
+    switch_back.SetOpacity(on); switch_icon.SetOpacity(on); switch_label.SetOpacity(on);
+}
+fun show_labels(on) {
+    # Both labels end where the fields end.
+    right=field_x+field_w; y=row_y;
+    if (key_view) {
+        right=group_x+group_columns*(group_w+group_gap)-group_gap;
+        y=row_y+group_row(groups-1)*(group_h+group_gap);
+    }
+    if (right!=label_right || y!=label_y) {label_right=right; label_y=y; key_ready=0; switch_ready=0;}
+    show_keymap(on); show_switch(on);
+}
+fun show_groups(on) {
+    if (field_error) part=group_error; else part=group_normal;
+    for (g=0;g<groups;g++) for (n=0;n<9;n++) {
+        part_of_group[g*9+n].SetImage(part[n]); part_of_group[g*9+n].SetOpacity(on);
+    }
+}
+fun show_letters(words,opacity) {
+    cell=(group_w-u*0.022)/Math.Max(1,group_size);
+    total=words.Length();
+    for (n=0;n<Math.Max(total,shown_letters);n++) {
+        if (n>=total) {letter[n].SetOpacity(0); continue;}
+        one=words.CharAt(n);
+        if (!glyph[one]) glyph[one]=Image.Text(one,0.11,0.11,0.11,1,"Mono "+glyph_px);
+        g=Math.Int(n/group_size);
+        letter[n].SetImage(glyph[one]);
+        letter[n].SetPosition(Math.Int(group_left(g)+u*0.011+(n%group_size+0.5)*cell-glyph[one].GetWidth()/2),
+            group_top(g)+Math.Int((group_h-glyph[one].GetHeight())/2),6);
+        letter[n].SetOpacity(opacity);
+    }
+    shown_letters=total;
+}
+fun show_fields(on) {
+    if (key_view) {show_box(0); show_groups(on);}
+    else {show_groups(0); show_letters("",0); show_box(on);}
 }
 fun show_caps(on) {
     if (on==caps_on) return;
@@ -187,7 +275,8 @@ fun show_hint(on) {
     hint.SetOpacity(1);
 }
 fun hide_prompt() {
-    status.SetOpacity(0); show_box(0); show_caps(0); show_keymap(0); place_chips(0,0);
+    status.SetOpacity(0); show_box(0); show_caps(0); show_labels(0); place_chips(0,0);
+    show_groups(0); show_letters("",0); lift_to=0;
 }
 fun progress(duration,percent) {
     # Plymouth estimates this from the boot profile and actual boot milestones.
@@ -215,9 +304,15 @@ fun refresh() {
     tick++;
     if (Window.GetWidth()>=200 && Window.GetHeight()>=200 && (Window.GetWidth()!=W || Window.GetHeight()!=H)) {
         layout();
-        if (mode!="boot") show_box(1);
+        if (mode!="boot") {show_fields(1); if (key_view) show_letters(key_typed,1);}
     }
     if (W==0) return;
+    # The mark makes room for the recovery key's fields.
+    if (lift!=lift_to) {
+        lift=lift+(lift_to-lift)*0.18;
+        if (Math.Abs(lift-lift_to)<0.0005) lift=lift_to;
+        lockup.SetPosition(Math.Int((W-lockup_w)/2),lockup_y-Math.Int(u*lift),2);
+    }
     if (mode=="checking" && tick-check_start>750) {mode="boot"; hide_prompt();}
     draw_bar(mode=="boot");
     lockup.SetOpacity(1);
@@ -230,13 +325,14 @@ fun refresh() {
         if (repaint_ticks>=30) {
             Window.SetBackgroundTopColor(0.945, 0.941, 0.933);
             repaint_ticks=0;
-            show_status(); show_box(1);
+            show_status(); show_fields(1);
         }
         if (crumble_start>=0) crumble();
         caps_lock=0;
-        if (mode=="password" && caps_known) caps_lock=Plymouth.GetCapslockState();
+        if (mode=="password" && caps_known && !key_view) caps_lock=Plymouth.GetCapslockState();
         show_caps(caps_lock);
-        show_keymap(1);
+        show_labels(1);
+        if (note_until>=0 && tick>note_until) {note_until=-1; if (mode=="password") ask();}
     }
 }
 # Plymouth script has no substring search; prompts are short. Names assigned
@@ -263,32 +359,100 @@ fun secret_name(asked) {
 fun password(prompt,bullets) {
     if (mode!="password") {
         kind=secret_kind(prompt);
-        retry=(submitted_prompt!="" && submitted_prompt==prompt);
+        # After three refusals the questions start again with the PIN.
+        retry=(submitted_prompt!="" && (submitted_prompt==prompt || kind=="pin"));
         # After the TPM refuses the PIN, systemd asks for the passphrase instead.
         pin_refused=(!retry && submitted_prompt!="" && secret_kind(submitted_prompt)=="pin" && kind!="pin");
+        # A recovery key typed at the PIN question answers the one after it.
+        key_failed=(submitted_prompt!="" && key_base);
+        key_view=key_base; key_typed=""; note_until=-1;
         if (pin_refused) retry=1;
         last_prompt=prompt;
         field_error=retry;
-        if (retry && submitted_bullets>0) {crumble_count=submitted_bullets; crumble_start=tick;}
+        if (retry && submitted_bullets>0 && !key_view) {crumble_count=submitted_bullets; crumble_start=tick;}
         submitted_prompt="";
     }
     mode="password"; last_bullets=bullets;
     if (bullets>0) {field_error=0; crumble_start=-1;}
-    if (pin_refused) message("The PIN did not unlock the disk. Enter your disk "+secret_name(kind)+".",1);
-    else if (retry) message("Disk did not unlock. Check your "+secret_name(kind)+" and try again.",1);
+    ask();
+    show_fields(1);
+    if (key_view) place_chips(0,0);
+    else if (crumble_start<0) place_chips(bullets,1);
+}
+fun ask() {
+    if (note_until>=0) return;
+    if (key_view) {
+        if (key_failed) message("This recovery key did not unlock the disk. Check it and try again.",1);
+        else message("Enter your recovery key",0);
+    }
+    else if (pin_refused && !key_failed) message("The PIN did not unlock the disk. Enter your disk "+secret_name(kind)+".",1);
+    else if (retry && !key_failed) message("Disk did not unlock. Check your "+secret_name(kind)+" and try again.",1);
     else if (kind=="pin") message("Enter your PIN to unlock the disk",0);
     else message("Enter your disk "+secret_name(kind),0);
-    show_box(1);
-    if (crumble_start<0) place_chips(bullets,1);
+}
+fun note(words) {note_until=-1; message(words,1); note_until=tick+150;}
+fun place(words,one) {
+    for (n=0;n<words.Length();n++) if (words.CharAt(n)==one) return n;
+    return -1;
+}
+# The text after the last tab, and how many tabs there are.
+fun after_tabs(entry) {
+    found.tabs=0; found.start=0; size=entry.Length();
+    for (n=0;n<size;n++) if (entry.CharAt(n)==tab) {found.tabs++; found.start=n+1;}
+    if (found.start<size) found.words=entry.SubString(found.start,size); else found.words="";
+    return found;
+}
+fun written(one) {
+    # The key is shown the way it was written down.
+    small="abcdefghijklmnopqrstuvwxyz"; capital="ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    if (place(key_letters,"A")>=0) {from=small; to=capital;} else {from=capital; to=small;}
+    at=place(from,one);
+    if (at>=0) return to.CharAt(at);
+    return one;
+}
+fun entry(prompt,typed,secret) {
+    if (mode!="password" || !groups) return;
+    found=after_tabs(typed);
+    view=(key_base+found.tabs)%2;
+    # One bullet stands for one character, also where that takes several bytes.
+    if (found.tabs!=tabs_seen) {tabs_seen=found.tabs; if (tabs_seen) tab_bullets=last_bullets; else tab_bullets=0;}
+    words="";
+    if (view) for (n=0;n<found.words.Length();n++) words+=written(found.words.CharAt(n));
+    if (view!=key_view) {key_view=view; note_until=-1; field_error=0; crumble_start=-1; ask(); show_fields(1);}
+    else if (words!=key_typed) {note_until=-1; ask();}
+    key_typed=words;
+    if (view) {lift_to=0.05; place_chips(0,0); show_letters(words,1);}
+    else {lift_to=0; last_bullets=Math.Max(0,last_bullets-tab_bullets); if (crumble_start<0) place_chips(last_bullets,1);}
+}
+fun accept(typed,added) {
+    if (mode!="password" || !groups || added==tab || added=="\e") return 1;
+    if (!key_view) return 1;
+    count=key_typed.Length();
+    if (added=="\n") {
+        if (count==groups*group_size) return 1;
+        note("The recovery key has "+groups+" groups of "+group_size);
+        return 0;
+    }
+    # The groups stand in for the dashes.
+    if (added=="-" || added==" ") return 0;
+    if (place(key_letters,written(added))<0) {
+        if (added.Length()==1) note("Recovery keys do not contain "+written(added));
+        else note("Recovery keys do not contain this letter");
+        return 0;
+    }
+    return count<groups*group_size;
 }
 fun normal() {
-    if (mode=="password" && last_bullets>0) {
+    if (mode=="password" && (last_bullets>0 || key_typed!="")) {
         # Keep the entry while the disk checks it; a refusal asks again and
         # the chips crumble, while the next starting unit ends the wait.
         submitted_prompt=last_prompt; submitted_bullets=last_bullets;
-        mode="checking"; check_start=tick; crumble_start=-1;
+        mode="checking"; check_start=tick; crumble_start=-1; note_until=-1;
+        key_base=key_view; field_error=0;
         message("Unlocking the disk",0);
-        place_chips(last_bullets,0.4); show_caps(0);
+        if (key_view) {show_groups(1); show_letters(key_typed,0.4);}
+        else place_chips(last_bullets,0.4);
+        show_caps(0);
         return;
     }
     mode="boot"; hide_prompt();
@@ -305,6 +469,21 @@ fun question(prompt,entry) {mode="question"; hide_prompt(); message(prompt+"\n"+
 fun display_message(words) {
     # The initramfs reports the console keymap the passphrase is typed with.
     if (words.SubString(0,7)=="keymap:") {keymap=words.SubString(7,40); key_ready=0; return;}
+    if (words.SubString(0,9)=="recovery:") {
+        # The disk that is asked about has a recovery key of this form, or none.
+        if (words==recovery) return;
+        recovery=words;
+        show_groups(0); show_letters("",0); key_typed="";
+        groups=0;
+        if (words.SubString(9,12)=="6x4") {groups=6; group_size=4; key_letters="ABCDEFGHJKMNPQRSTUWXYZ34679";}
+        else if (words.SubString(9,12)=="8x8") {groups=8; group_size=8; key_letters="cbdefghijklnrtuv";}
+        if (groups && W) layout_groups();
+        switch_ready=0;
+        if (!groups) {key_view=0; key_base=0; lift_to=0;}
+        if (mode=="password") ask();
+        if (mode=="password" || mode=="checking") show_fields(1);
+        return;
+    }
     if (mode!="boot") message(words,0);
 }
 fun quit() {if (mode=="boot") {target=1; shown=1; draw_bar(1);}}
@@ -312,6 +491,8 @@ Plymouth.SetRefreshFunction(refresh);
 Plymouth.SetBootProgressFunction(progress);
 Plymouth.SetDisplayPasswordFunction(password);
 Plymouth.SetDisplayQuestionFunction(question);
+Plymouth.SetDisplayPromptFunction(entry);
+Plymouth.SetValidateInputFunction(accept);
 Plymouth.SetDisplayNormalFunction(normal);
 Plymouth.SetDisplayMessageFunction(display_message);
 Plymouth.SetUpdateStatusFunction(update_status);
