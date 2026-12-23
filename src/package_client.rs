@@ -102,9 +102,9 @@ async fn launch_for(target: &mut Target<'_>, media: &Admitted, operation: &str) 
     let _follower = Follower(follower);
     let mut channel: Option<Packet> = None;
     let outcome=async {
-        channel=Some(listener.accept(Duration::from_secs(10))?);
+        channel=Some(listener.accept(Duration::from_secs(30))?);
         let channel=channel.as_ref().unwrap();
-        let ready=channel.receive(4096,0,Duration::from_secs(5))?;
+        let ready=channel.receive(4096,0,Duration::from_secs(30))?;
         let invocation=owner.state.invocation.iter().map(|b| format!("{b:02x}")).collect::<String>();
         require(ready.sender.pid==owner.state.pid && ready.sender.uid==0 && ready.sender.gid==0
             && json::decode(&ready.body,4096)?==value!({"schema":package_service::CONTROL_SCHEMA,"id":id,"kind":"ready","invocation":invocation}),"package ready packet is not the measured native PID1 worker")?;

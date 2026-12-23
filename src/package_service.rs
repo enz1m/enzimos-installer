@@ -102,7 +102,7 @@ pub async fn serve(id: &str) -> Result<()> {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect::<String>();
-    let channel = packet_socket::connect(&socket(id)?, 0, Duration::from_secs(10))?;
+    let channel = packet_socket::connect(&socket(id)?, 0, Duration::from_secs(30))?;
     channel.send(
         &json::canonical(
             &value!({"schema":CONTROL_SCHEMA,"id":id,"kind":"ready","invocation":invocation}),
