@@ -62,6 +62,10 @@ fn execute(args: &[String]) -> Result<Value> {
             enzimos_installer::install_ui::stdin()?;
             Ok(Value::Null)
         },
+        Some("update-installed-system") if args.len()==3 => {
+            enzimos_installer::install_update::installed(&args[1],&args[2])?;
+            Ok(Value::Null)
+        },
         Some("prepare-from-stdin") if args.len()==1 => {
             let source=enzimos_installer::answer_transport::stdin()?;
             enzimos_installer::install_coordinator::prepare_bootable(&source)

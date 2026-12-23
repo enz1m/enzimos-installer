@@ -63,6 +63,7 @@ mod install_display_handoff;
 mod install_power_profile;
 mod install_session;
 pub mod install_ui;
+pub mod install_update;
 pub mod live_context;
 mod mapper;
 pub mod media_manifest;

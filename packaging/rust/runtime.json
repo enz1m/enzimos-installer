@@ -18,6 +18,7 @@
     "libarchive",
     "util-linux",
     "btrfs-progs",
+    "bubblewrap",
     "dosfstools",
     "cryptsetup",
     "pacman",

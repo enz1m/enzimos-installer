@@ -82,10 +82,15 @@ pub fn finalize_notice(
 
 pub fn stdin() -> Result<()> {
     let source = answer_transport::stdin()?;
+    let mut update = None;
     let outcome = install_coordinator::prepare_graphical(&source).and_then(|result| {
         source.recheck()?;
         validate_completion(&result)?;
         let success = pass_line(&source)?;
+        update = source
+            .answers
+            .update
+            .then(|| crate::install_update::unlock(&source));
         // Retrying retirement cannot replay installation. Both attempts retain
         // the exact answer inode/identity checks, including partial-wipe failure.
         let notice = finalize_notice(&result, &success, || source.retire())?;
@@ -103,6 +108,13 @@ pub fn stdin() -> Result<()> {
         eprintln!(
             "enzimos-installer: sensitive answer cleanup incomplete; shut down the live environment"
         );
+    }
+    // The network is only used once the answers are gone.
+    drop(source);
+    if let Some(disk) = update
+        && outcome.is_ok()
+    {
+        crate::install_update::run(disk);
     }
     outcome
 }

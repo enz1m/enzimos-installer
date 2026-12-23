@@ -88,6 +88,7 @@ pub fn state() -> Result<Value> {
         "devices": devices,
         "wifi": aps,
         "radio": nm(&["radio", "wifi"])? == "enabled",
+        "metered": nm(&["-f", "METERED", "general", "status"]).is_ok_and(|answer| answer.starts_with("yes")),
         "wifi_driver_after_setup": wifi_driver_after_setup(Path::new("/sys/bus/pci/devices")),
     }))
 }

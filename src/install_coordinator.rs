@@ -44,6 +44,10 @@ fn run_with_lock(
     fresh: bool,
 ) -> Result<Value> {
     source.recheck()?;
+    require(
+        graphical || !source.answers.update,
+        "updating during installation needs the graphical installer",
+    )?;
     use enzimos_policy::installer_mount_area::Area;
     let areas = if fresh {
         None

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 pub const MAX_FILE: usize = 64 * 1024;
-const KEYS: &str = "ENZIMOS_PARTITION_MODE ENZIMOS_PARTITION_PLAN ENZIMOS_FLATPAKS ENZIMOS_DESKTOP ENZIMOS_GPU_DRIVER ENZIMOS_DISK ENZIMOS_DISK_SEQUENCE ENZIMOS_ERASE_CONFIRM ENZIMOS_HOSTNAME ENZIMOS_USER ENZIMOS_FULLNAME ENZIMOS_PASSWORD ENZIMOS_ENCRYPT ENZIMOS_SECURE_BOOT ENZIMOS_PASSPHRASE ENZIMOS_RECOVERY_KEY ENZIMOS_TIMEZONE ENZIMOS_LOCALE ENZIMOS_KEYMAP ENZIMOS_FINISH ENZIMOS_TEST_CHECK ENZIMOS_SWAP_MIB ENZIMOS_XKB_LAYOUT ENZIMOS_VERIFY_MEDIA";
+const KEYS: &str = "ENZIMOS_PARTITION_MODE ENZIMOS_PARTITION_PLAN ENZIMOS_FLATPAKS ENZIMOS_DESKTOP ENZIMOS_GPU_DRIVER ENZIMOS_DISK ENZIMOS_DISK_SEQUENCE ENZIMOS_ERASE_CONFIRM ENZIMOS_HOSTNAME ENZIMOS_USER ENZIMOS_FULLNAME ENZIMOS_PASSWORD ENZIMOS_ENCRYPT ENZIMOS_SECURE_BOOT ENZIMOS_PASSPHRASE ENZIMOS_RECOVERY_KEY ENZIMOS_TIMEZONE ENZIMOS_LOCALE ENZIMOS_KEYMAP ENZIMOS_FINISH ENZIMOS_TEST_CHECK ENZIMOS_SWAP_MIB ENZIMOS_XKB_LAYOUT ENZIMOS_VERIFY_MEDIA ENZIMOS_UPDATE";
 pub type Values = BTreeMap<String, Zeroizing<String>>;
 pub fn parse(bytes: &[u8]) -> Result<Values> {
     require(
@@ -78,6 +78,8 @@ pub struct Answers {
     /// Check every file and signature on the medium before writing the disk (pacman
     /// still verifies each package's signature when it installs it).
     pub verify_media: bool,
+    /// Bring the finished system to the newest versions over the network.
+    pub update: bool,
 }
 fn take(values: &mut Values, key: &str, default: Option<&str>) -> Result<Zeroizing<String>> {
     values
@@ -285,6 +287,7 @@ impl Answers {
             _ => return Err(Error("invalid GPU choice".into())),
         };
         let verify_media = boolean(&mut values, "ENZIMOS_VERIFY_MEDIA", "yes")?;
+        let update = boolean(&mut values, "ENZIMOS_UPDATE", "no")?;
         require(values.is_empty(), "unconsumed installer answers")?;
         Ok(Self {
             disk,
@@ -310,6 +313,7 @@ impl Answers {
             flatpaks,
             gpu,
             verify_media,
+            update,
         })
     }
     pub fn review(&self) -> Value {
