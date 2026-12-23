@@ -460,6 +460,10 @@ fun normal() {
 fun update_status(words) {
     if (mode=="checking" && tick-check_start>25) {mode="boot"; hide_prompt();}
 }
+fun root_mounted() {
+    # The answer opened the root disk, so a later question is about another one.
+    submitted_prompt="";
+}
 fun hotplug() {
     # Plymouth keeps the keyboard the script started with and frees it when its
     # renderer goes away, so Caps Lock is only asked while that renderer lives.
@@ -496,6 +500,7 @@ Plymouth.SetValidateInputFunction(accept);
 Plymouth.SetDisplayNormalFunction(normal);
 Plymouth.SetDisplayMessageFunction(display_message);
 Plymouth.SetUpdateStatusFunction(update_status);
+Plymouth.SetRootMountedFunction(root_mounted);
 Plymouth.SetDisplayHotplugFunction(hotplug);
 Plymouth.SetQuitFunction(quit);
 
