@@ -19,7 +19,7 @@ fn erased_geometry_is_sector_correct_and_readback_requires_exact_owned_guids() {
         assert_eq!(rows[0]["start"].as_u64().unwrap() * sector, 1024 * 1024);
         assert_eq!(
             rows[1]["size"].as_u64().unwrap() * sector,
-            4 * 1024 * 1024 * 1024
+            6 * 1024 * 1024 * 1024
         );
         let end = (rows[2]["start"].as_u64().unwrap() + rows[2]["size"].as_u64().unwrap()) * sector;
         assert_eq!(end, bytes - 1024 * 1024);
@@ -83,7 +83,7 @@ fn erased_geometry_is_sector_correct_and_readback_requires_exact_owned_guids() {
         assert!(
             definitions[1]
                 .1
-                .contains("SizeMinBytes=4294967296\nSizeMaxBytes=4294967296\n")
+                .contains("SizeMinBytes=6442450944\nSizeMaxBytes=6442450944\n")
         );
         assert!(
             definitions
@@ -92,7 +92,7 @@ fn erased_geometry_is_sector_correct_and_readback_requires_exact_owned_guids() {
         );
     }
     for (bytes, sector) in [
-        (23 * 1024 * 1024 * 1024, 512),
+        (25 * 1024 * 1024 * 1024, 512),
         (32 * 1024 * 1024 * 1024, 1024),
         (32 * 1024 * 1024 * 1024 + 1, 4096),
     ] {

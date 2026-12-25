@@ -12,7 +12,9 @@ use std::time::Duration;
 const MIB: u64 = 1024 * 1024;
 const GIB: u64 = 1024 * MIB;
 const MIN_ROOT: u64 = 20 * GIB;
-const BOOT_SIZE: u64 = 4 * GIB;
+/// A new recovery environment is written beside the current one, signed copies included.
+pub(crate) const BOOT_SIZE: u64 = 6 * GIB;
+pub(crate) const MIN_DISK: u64 = MIN_ROOT + BOOT_SIZE;
 
 fn number(v: &Value) -> Result<u64> {
     v.as_u64()
@@ -213,19 +215,19 @@ pub fn free_regions(table: &Value) -> Result<Vec<(u64, u64)>> {
 fn make_plan(state: &Value, start: u64, size: u64) -> Result<Value> {
     let sector = sector(&state["table"])?;
     require(
-        mul(size, sector)? >= MIN_ROOT + BOOT_SIZE,
-        "At least 24 GiB is needed for enzimOS and its boot files.",
+        mul(size, sector)? >= MIN_DISK,
+        "At least 26 GiB is needed for enzimOS and its boot files.",
     )?;
     let mut p = value!({"schema":1,"disk":state["disk"],"before_sha256":fingerprint(state)?,"start":start,"size":size,"sector":sector,"shrink":null});
     p["id"] = value!(fingerprint(&p)?);
     Ok(p)
 }
 pub fn inspect(disk: &str) -> Result<Value> {
-    inspect_with_minimum(disk, MIN_ROOT + BOOT_SIZE)
+    inspect_with_minimum(disk, MIN_DISK)
 }
 
 pub fn inspect_with_minimum(disk: &str, minimum: u64) -> Result<Value> {
-    let minimum = minimum.max(MIN_ROOT + BOOT_SIZE);
+    let minimum = minimum.max(MIN_DISK);
     let state = observe(disk)?;
     let table = &state["table"];
     let sector = sector(table)?;

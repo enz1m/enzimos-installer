@@ -6,8 +6,8 @@ use serde_json::Value;
 
 const MIB: u64 = 1024 * 1024;
 const GIB: u64 = 1024 * MIB;
-const BOOT_AND_ALIGNMENT: u64 = 4 * GIB + 64 * MIB;
-const MIN_GEOMETRY: u64 = 24 * GIB;
+const BOOT_AND_ALIGNMENT: u64 = crate::partition::BOOT_SIZE + 64 * MIB;
+const MIN_GEOMETRY: u64 = crate::partition::MIN_DISK;
 
 // Installed payload allowance for media built before it recorded these sizes.
 const LEGACY_PAYLOAD: u64 = 17 * GIB;
@@ -152,15 +152,15 @@ mod tests {
         });
         assert_eq!(
             minimum(Some(&payload), false, false, true, true, 8192)?,
-            36 * GIB
+            38 * GIB
         );
         assert_eq!(
             minimum(Some(&payload), true, false, true, true, 8192)?,
-            40 * GIB
+            42 * GIB
         );
         assert_eq!(
             minimum(Some(&payload), false, false, true, true, 1024)?,
-            29 * GIB
+            31 * GIB
         );
         assert_eq!(
             minimum(Some(&payload), false, false, false, false, 1024)?,
@@ -168,10 +168,10 @@ mod tests {
         );
         assert_eq!(
             minimum(Some(&payload), false, true, true, true, 8192)?,
-            37 * GIB
+            39 * GIB
         );
         assert!(minimum(Some(&Value::Null), false, false, true, true, 8192).is_err());
-        assert!(minimum(None, false, false, true, true, 8192)? > 24 * GIB);
+        assert!(minimum(None, false, false, true, true, 8192)? > MIN_GEOMETRY);
         Ok(())
     }
 }

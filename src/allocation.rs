@@ -145,7 +145,9 @@ pub fn alongside_plan(
     let size = n(&review["size"])?;
     let end = add(start, size)?;
     require(
-        start % (MIB / sector) == 0 && end % (MIB / sector) == 0 && mul(size, sector)? >= 24 * GIB,
+        start % (MIB / sector) == 0
+            && end % (MIB / sector) == 0
+            && mul(size, sector)? >= crate::partition::MIN_DISK,
         "alongside allocation alignment or minimum size",
     )?;
     require(
@@ -160,7 +162,7 @@ pub fn alongside_plan(
             }),
         "reviewed alongside allocation overlaps preserved partitions",
     )?;
-    let esp_size = 4 * GIB / sector;
+    let esp_size = crate::partition::BOOT_SIZE / sector;
     let plan = value!({"schema":2,"mode":"alongside","disk":path,"bytes":bytes,"sector":sector,"label_id":label,"before":before,"review":review,"partitions":[null,
         {"number":esp,"start":start,"size":esp_size,"type":ESP,"name":"enzimos-esp","uuid":guids[0]},
         {"number":root,"start":add(start,esp_size)?,"size":size-esp_size,"type":ROOT,"name":"enzimos-root","uuid":guids[1]}]});

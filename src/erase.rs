@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! One boot-local erase attempt. A refused or uncertain attempt is never replayed.
-use crate::{answer_source::Source, answers::Partition, disk_guard::Disk};
+use crate::{
+    answer_source::Source,
+    answers::Partition,
+    disk_guard::Disk,
+    partition::{BOOT_SIZE, MIN_DISK},
+};
 use enzimos_platform::{Error, Result, files, json, process, require};
 use serde_json::{Value, json as value};
 use std::{
@@ -15,7 +20,7 @@ const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 const ROOT: &str = "4f68bce3-e8cd-4db1-96e7-fbcaf984b709";
 pub fn layout(bytes: u64, sector: u64, disk: &str, guids: &[String; 4]) -> Result<Value> {
     require(
-        matches!(sector, 512 | 4096) && bytes >= 24 * GIB && bytes.is_multiple_of(sector),
+        matches!(sector, 512 | 4096) && bytes >= MIN_DISK && bytes.is_multiple_of(sector),
         "erase disk geometry refused",
     )?;
     crate::answers::disk_path(disk)?;
@@ -29,7 +34,7 @@ pub fn layout(bytes: u64, sector: u64, disk: &str, guids: &[String; 4]) -> Resul
     // Reserve a full MiB for the backup GPT, then align root's end down to a MiB.
     let end = (bytes - MIB) / MIB * (MIB / sector);
     let unit = MIB / sector;
-    let root_start = 2 * unit + 4 * GIB / sector;
+    let root_start = 2 * unit + BOOT_SIZE / sector;
     require(
         end > root_start && (end - root_start) * sector >= 19 * GIB,
         "erase root geometry too small",
@@ -37,7 +42,7 @@ pub fn layout(bytes: u64, sector: u64, disk: &str, guids: &[String; 4]) -> Resul
     Ok(
         value!({"schema":1,"disk":disk,"bytes":bytes,"sector":sector,"label_id":guids[0],"partitions":[
             {"number":1,"start":unit,"size":unit,"type":BIOS,"name":"enzimos-bios","uuid":guids[1]},
-            {"number":2,"start":2*unit,"size":4*GIB/sector,"type":ESP,"name":"enzimos-esp","uuid":guids[2]},
+            {"number":2,"start":2*unit,"size":BOOT_SIZE/sector,"type":ESP,"name":"enzimos-esp","uuid":guids[2]},
             {"number":3,"start":root_start,"size":end-root_start,"type":ROOT,"name":"enzimos-root","uuid":guids[3]}
         ]}),
     )

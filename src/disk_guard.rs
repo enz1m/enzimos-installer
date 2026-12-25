@@ -276,8 +276,8 @@ impl Disk {
         require(
             unsafe { libc::ioctl(file.as_raw_fd(), 0x80081272u64 as libc::c_ulong, &mut bytes) }
                 == 0
-                && bytes >= 24 * 1024 * 1024 * 1024,
-            "installation disk needs at least 24 GiB",
+                && bytes >= crate::partition::MIN_DISK,
+            "installation disk needs at least 26 GiB",
         )?;
         let disk = Self {
             mount: mount_identity::id(file.as_fd(), true)?,
