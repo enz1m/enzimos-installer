@@ -93,6 +93,23 @@ pub fn arguments(directory: &Path, files: &[String]) -> Result<Vec<String>> {
     );
     Ok(args)
 }
+/// Settings lists services of packages that are missing here as added by the person.
+/// It reads the list as the signed-in user, who cannot enter `/var/lib/enzimos`.
+fn remember_original_packages(installed: &BTreeMap<String, String>) -> Result<()> {
+    let directory = Path::new("/mnt/enzimos/var/lib/enzimos-services");
+    files::ensure_directory(directory, 0o755, 0)?;
+    let mut names = installed.keys().cloned().collect::<Vec<_>>().join("\n");
+    // Without its last line the list was cut short and is not used.
+    names.push_str("\n# complete\n");
+    files::atomic(
+        &directory.join("original-packages"),
+        names.as_bytes(),
+        0o644,
+        Some(0),
+        false,
+    )?;
+    Ok(())
+}
 pub fn install(context: &Received, media: &Admitted, arch: Value) -> Result<Value> {
     context.recheck()?;
     media.recheck()?;
@@ -189,6 +206,7 @@ pub fn install(context: &Received, media: &Admitted, arch: Value) -> Result<Valu
     package_body::database(&context.target, &installed)?;
     crate::media_plan::installed_desktop(&context.target, &media.manifest)?;
     let publication = crate::install_authority::publish(context, media, &prepared)?;
+    remember_original_packages(&installed)?;
     let sync = std::time::Instant::now();
     context.target.sync_all()?;
     eprintln!(
