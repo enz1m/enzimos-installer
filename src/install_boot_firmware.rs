@@ -3,6 +3,7 @@
 use enzimos_platform::{Error, Result, files, json, require};
 use serde_json::{Value, json as value};
 use std::{collections::BTreeMap, path::Path};
+const LIMIT: usize = 256;
 const EFI: &str = "/sys/firmware/efi/efivars";
 const GUID: &str = "8be4df61-93ca-11d2-aa0d-00e098032b8c";
 const LOADER: &str = "\\EFI\\enzimos\\refind_x64.efi";
@@ -22,6 +23,38 @@ fn entry_name(name: &str) -> bool {
         && name.as_bytes()[8] == b'-'
         && name[4..8].bytes().all(|b| b.is_ascii_hexdigit())
 }
+// Check the two registration limits independently. A missing or unreadable
+// variable is not evidence of a full list. Publication still takes a fresh snapshot.
+pub(crate) fn check_space() -> Result<()> {
+    let dir = Path::new(EFI);
+    let entries = files::directory(dir, Some(0))
+        .and_then(|d| files::directory_names(&d, 4096))
+        .ok()
+        .map(|names| {
+            names
+                .iter()
+                .filter_map(|n| n.to_str())
+                .filter(|n| entry_name(n))
+                .count()
+        });
+    let order = files::read(
+        &dir.join(format!("BootOrder-{GUID}")),
+        65536,
+        Some(0),
+        false,
+    )
+    .ok();
+    require(
+        !full(entries, order.as_deref()),
+        "The computer’s list of startup entries is full. Remove an unused entry in the firmware settings and try again.",
+    )
+}
+
+fn full(entries: Option<usize>, order: Option<&[u8]>) -> bool {
+    entries.is_some_and(|n| n >= LIMIT)
+        || order.is_some_and(|b| b.len() >= 4 + 2 * LIMIT && b.len() % 2 == 0)
+}
+
 pub(crate) fn capture() -> Result<Value> {
     snapshot()
 }
@@ -40,14 +73,14 @@ fn snapshot() -> Result<Value> {
         if !entry_name(&name) {
             continue;
         }
-        require(entries.len() < 256, "firmware boot entry count bound")?;
+        require(entries.len() < LIMIT, "firmware boot entry count bound")?;
         let file = files::open_relative(&directory, Path::new(&name))?;
         let bytes = files::read_file(&file, 65536, Some(0), false)?;
         entries.insert(name, json::sha256(&bytes));
     }
     let order = files::read_optional(
         &Path::new(EFI).join(format!("BootOrder-{GUID}")),
-        516,
+        4 + 2 * LIMIT,
         Some(0),
         false,
     )?;
@@ -112,7 +145,7 @@ pub(crate) fn registration(before: &Value) -> Result<String> {
     let entries = before["entries"].as_object().unwrap();
     let order = before["order"].as_array().unwrap();
     require(
-        entries.len() < 256 && order.len() < 256,
+        entries.len() < LIMIT && order.len() < LIMIT,
         "firmware boot inventory has no space for a new entry",
     )?;
     let id = (0..=u16::MAX)
@@ -297,6 +330,15 @@ pub(crate) fn validate(body: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preflight_only_refuses_a_known_full_startup_list() {
+        assert!(!full(None, None));
+        assert!(!full(Some(255), Some(&[0; 514])));
+        assert!(!full(None, Some(&[0; 517])));
+        assert!(full(Some(256), None));
+        assert!(full(None, Some(&[0; 516])));
+    }
+
     fn option() -> Vec<u8> {
         let mut path = vec![4, 1, 42, 0];
         path.extend(1u32.to_le_bytes());

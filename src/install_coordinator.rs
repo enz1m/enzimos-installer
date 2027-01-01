@@ -90,6 +90,9 @@ fn run_with_lock(
     if graphical && path.try_exists()? {
         crate::install_ui::storage_write_started()?;
     }
+    if source.boot_security.receipt()?["firmware"]["uefi"] == true {
+        crate::install_boot_firmware::check_space()?;
+    }
     let (storage_area, target_area) = if let Some(areas) = areas {
         areas
     } else {
