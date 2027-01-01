@@ -266,8 +266,8 @@ fun crumble() {
 fun show_hint(on) {
     if (!on) {hint.SetOpacity(0); return;}
     if (hint_image==0) {
-        if (restarting) words="Hold Space while restarting to see startup options, including recovery";
-        else words="Still starting? Restart and hold Space for startup options, including recovery";
+        if (restarting) words="Press Down Arrow again and again for the startup menu, then choose Recovery";
+        else words="Still starting? Restart, press Down Arrow again and again and choose Recovery";
         hint_image=text(words,hint_px,0.47,0.46,0.44);
         hint.SetImage(hint_image);
         hint.SetPosition(Math.Int((W-hint_image.GetWidth())/2),H-Math.Int(u*0.09)-hint_image.GetHeight(),2);
