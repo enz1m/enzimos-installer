@@ -68,6 +68,10 @@ Run actual installation commands from live media in a disposable VM with its
 own disks. Use separate VM runs to validate whole-disk and alongside installs,
 boot selection, encryption and recovery.
 
+## Community
+
+Questions, ideas or something to show? Join the [enzimOS forum](https://forum.enzim.dev).
+
 ## License
 
 [MIT](LICENSE)
