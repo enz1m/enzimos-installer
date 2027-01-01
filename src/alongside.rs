@@ -40,19 +40,19 @@ fn table(source: &Source, session: &Session) -> Result<Value> {
     Ok(json::decode(&output.stdout, 2 * 1024 * 1024)?["partitiontable"].clone())
 }
 #[derive(Clone, Copy)]
-enum GptOperation {
-    Preview,
+enum GptOperation<'a> {
+    Preview(&'a Value),
     Write,
 }
-impl GptOperation {
+impl GptOperation<'_> {
     fn role(self, args: &[&str]) -> Result<&'static str> {
         let previews = args.iter().filter(|arg| **arg == "--no-act").count();
         require(
-            previews == usize::from(matches!(self, Self::Preview)),
+            previews == usize::from(matches!(self, Self::Preview(_))),
             "GPT operation and preview argument differ",
         )?;
         Ok(match self {
-            Self::Preview => "gpt-preview-device-events",
+            Self::Preview(_) => "gpt-preview-device-events",
             Self::Write => "whole-disk-gpt",
         })
     }
@@ -100,14 +100,21 @@ fn gpt(
     session: &Session,
     args: &[&str],
     input: &[u8],
-    operation: GptOperation,
+    operation: GptOperation<'_>,
 ) -> Result<()> {
     let role = operation.role(args)?;
     session.recheck(source)?;
     media.recheck()?;
     session.disk().idle()?;
-    let before = if matches!(operation, GptOperation::Preview) {
-        Some(pinned_table(session)?)
+    let preview = if let GptOperation::Preview(plan) = operation {
+        let before = pinned_table(session)?;
+        let (path, boot) = crate::erase::receipt_path(session.disk())?;
+        // A crash or uncertain readback must still block another attempt.
+        let guard = allocation::Journal::create(
+            &path,
+            &value!({"schema":1,"state":"preview","boot":boot,"plan":plan}),
+        )?;
+        Some((before, guard))
     } else {
         None
     };
@@ -121,14 +128,16 @@ fn gpt(
         65536,
         &[session.disk().descriptor()],
     )?;
-    require(
-        output.status.success(),
-        "alongside GPT tool failed; no replay allowed",
-    )?;
-    let epoch = epoch.settle()?;
-    if let Some(before) = before {
+    if preview.is_none() {
         require(
-            pinned_table(session)? == before,
+            output.status.success(),
+            "alongside GPT tool failed; no replay allowed",
+        )?;
+    }
+    let epoch = epoch.settle()?;
+    if let Some((before, _)) = &preview {
+        require(
+            pinned_table(session)? == *before,
             "GPT preview changed original table",
         )?;
         epoch.checkpoint()?;
@@ -137,7 +146,11 @@ fn gpt(
     media.recheck()?;
     session.disk().observed_write(epoch)?;
     session.recheck(source)?;
-    media.recheck()
+    media.recheck()?;
+    if let Some((_, guard)) = preview {
+        guard.finish_preview(output.status.success())?;
+    }
+    Ok(())
 }
 fn settle(source: &Source, session: &Session) -> Result<()> {
     let output = process::run(
@@ -189,7 +202,13 @@ pub(crate) fn check_target(source: &Source, media: &Admitted, session: &Session)
     Ok(review.clone())
 }
 
-pub(crate) fn apply(source: &Source, media: &Admitted, session: &Session) -> Result<Value> {
+pub(crate) struct Preview {
+    plan: Value,
+    script: String,
+}
+
+// Retain the exact script across the write boundary, including the new GUIDs.
+pub(crate) fn preview(source: &Source, media: &Admitted, session: &Session) -> Result<Preview> {
     let review = check_target(source, media, session)?;
     let before = crate::partition::observe(session.disk().path.to_str().unwrap())?;
     let plan = allocation::alongside_plan(
@@ -201,6 +220,38 @@ pub(crate) fn apply(source: &Source, media: &Admitted, session: &Session) -> Res
     require(
         plan["sector"] == session.disk().sector_size()?,
         "reviewed alongside kernel sector changed",
+    )?;
+    files::ensure_directory(Path::new("/run/enzimos-install-native"), 0o700, 0)?;
+    let script = allocation::append_script(&plan)?;
+    gpt(
+        source,
+        media,
+        session,
+        &[
+            "--no-act",
+            "--append",
+            "--wipe",
+            "never",
+            "--wipe-partitions",
+            "never",
+            "@fd:0",
+        ],
+        script.as_bytes(),
+        GptOperation::Preview(&plan),
+    )?;
+    Ok(Preview { plan, script })
+}
+
+pub(crate) fn apply(
+    source: &Source,
+    media: &Admitted,
+    session: &Session,
+    preview: Preview,
+) -> Result<Value> {
+    let Preview { plan, script } = preview;
+    require(
+        check_target(source, media, session)? == plan["review"],
+        "alongside plan changed after preview",
     )?;
     let dump = process::run_with_fds(
         "/usr/bin/sfdisk",
@@ -214,7 +265,7 @@ pub(crate) fn apply(source: &Source, media: &Admitted, session: &Session) -> Res
     session.recheck(source)?;
     media.recheck()?;
     require(
-        crate::partition::observe(session.disk().path.to_str().unwrap())? == before,
+        crate::partition::observe(session.disk().path.to_str().unwrap())? == plan["before"],
         "alongside observation changed before intent",
     )?;
     let (path, boot) = crate::erase::receipt_path(session.disk())?;
@@ -236,23 +287,6 @@ pub(crate) fn apply(source: &Source, media: &Admitted, session: &Session) -> Res
         journal.recheck()?;
         session.recheck(source)?;
         media.recheck()?;
-        let script = allocation::append_script(&plan)?;
-        gpt(
-            source,
-            media,
-            session,
-            &[
-                "--no-act",
-                "--append",
-                "--wipe",
-                "never",
-                "--wipe-partitions",
-                "never",
-                "@fd:0",
-            ],
-            script.as_bytes(),
-            GptOperation::Preview,
-        )?;
         journal.recheck()?;
         gpt(
             source,

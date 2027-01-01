@@ -87,21 +87,33 @@ fn run_with_lock(
         erase_path.file_name().unwrap().to_str().unwrap()
     );
     let path = Path::new("/run/enzimos-install-native").join(name);
-    if graphical && path.try_exists()? {
-        crate::install_ui::storage_write_started()?;
+    if path.try_exists()? || erase_path.try_exists()? {
+        if graphical {
+            crate::install_ui::storage_write_started()?;
+        }
+        return Err(Error("previous disk operation; no replay allowed".into()));
     }
     if source.boot_security.receipt()?["firmware"]["uefi"] == true {
         crate::install_boot_firmware::check_space()?;
     }
+    // A rejected --no-act must leave neither one-shot mount areas nor
+    // installation journals behind. Never preview over a previous attempt.
+    let preview = match source.answers.partition {
+        Partition::Alongside => {
+            let trial = crate::alongside::preview(source, &media, &session);
+            if graphical && trial.is_err() && erase_path.try_exists()? {
+                crate::install_ui::storage_write_started()?;
+            }
+            Some(trial?)
+        }
+        Partition::Erase => None,
+    };
     let (storage_area, target_area) = if let Some(areas) = areas {
         areas
     } else {
-        match source.answers.partition {
-            Partition::Erase => crate::erase::check_target(source, &media, session.disk()),
-            Partition::Alongside => {
-                crate::alongside::check_target(source, &media, &session).map(|_| ())
-            }
-        }?;
+        if preview.is_none() {
+            crate::erase::check_target(source, &media, session.disk())?;
+        }
         session.prepare_areas(source)?;
         (Area::observe_storage()?, Area::observe_target()?)
     };
@@ -122,9 +134,9 @@ fn run_with_lock(
         crate::install_ui::progress(crate::install_ui::Stage::Disk)?;
         crate::install_ui::storage_write_started()?;
     }
-    let partitioned = match source.answers.partition {
-        Partition::Erase => crate::erase::apply_session(source, &media, &session),
-        Partition::Alongside => crate::alongside::apply(source, &media, &session),
+    let partitioned = match preview {
+        None => crate::erase::apply_session(source, &media, &session),
+        Some(plan) => crate::alongside::apply(source, &media, &session, plan),
     }
     .map_err(|error| Error(format!("installer reviewed partition allocation: {error}")))?;
     media.recheck()?;

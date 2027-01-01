@@ -449,6 +449,15 @@ impl Journal {
             "original allocation journal changed",
         )
     }
+    // Only a completed read-only preview can give up its reservation.
+    pub(crate) fn finish_preview(self, accepted: bool) -> Result<()> {
+        require(self.body()?["state"] == "preview", "not a preview journal")?;
+        std::fs::remove_file(self.parent_path.join(&self.name))?;
+        require(
+            accepted,
+            "The partition layout trial failed. The disk was not changed. Try again.",
+        )
+    }
     #[allow(unsafe_code, reason = "Linux syscall ABI (fcntl).")]
     pub(crate) fn replace(&mut self, body: &Value) -> Result<()> {
         self.recheck()?;
