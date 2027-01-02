@@ -16,6 +16,13 @@ pub const DATA_SUBVOLUMES: &[(&str, &str)] = &[
     ("enzimos-docker", "/var/lib/docker"),
     ("enzimos-containers", "/var/lib/containers"),
 ];
+pub(crate) fn data_subvolumes() -> Result<Vec<(&'static str, &'static str)>> {
+    let mut mounts = DATA_SUBVOLUMES.to_vec();
+    if crate::platform::profile()? == crate::platform::Profile::Googlebook {
+        mounts.push(("enzimos-containerd", "/var/lib/containerd"));
+    }
+    Ok(mounts)
+}
 const LSM: &str = "landlock,lockdown,yama,integrity,apparmor,bpf";
 pub struct Material {
     pub files: BTreeMap<String, Vec<u8>>,
@@ -250,7 +257,14 @@ pub fn render(
     cmdline: &str,
 ) -> Result<Material> {
     enzimos_policy::identity::uuid(filesystem)?;
-    enzimos_policy::recovery_records::fat_uuid(esp)?;
+    use crate::platform::{Profile::*, profile};
+    match profile()? {
+        Pc => enzimos_policy::recovery_records::fat_uuid(esp)?,
+        Googlebook => require(
+            esp.is_empty() && luks.is_some(),
+            "invalid Googlebook boot storage",
+        )?,
+    }
     require(
         answers.encrypted == luks.is_some(),
         "installed encryption identity differs from answers",
@@ -282,6 +296,9 @@ pub fn render(
         .split_once('(')
         .map_or((entry, ""), |(l, v)| (l, v.trim_end_matches(')')));
     let mut options = String::new();
+    if profile()? == Googlebook {
+        options.push_str("    Option \"XkbModel\" \"chromebook\"\n");
+    }
     if layout.contains(',') {
         options.push_str("    Option \"XkbOptions\" \"grp:alt_shift_toggle\"\n");
     }
@@ -319,7 +336,8 @@ pub fn render(
             "UUID={filesystem} {target} btrfs subvol={subvolume},{options} 0 0\n"
         ));
     }
-    for (subvolume, target) in DATA_SUBVOLUMES {
+    let data = data_subvolumes()?;
+    for (subvolume, target) in &data {
         let options = match *target {
             "/var/tmp" | "/var/lib/libvirt/images" => "compress=zstd:1,noatime,nodev,nosuid",
             _ => "compress=zstd:1,noatime",
@@ -328,9 +346,11 @@ pub fn render(
             "UUID={filesystem} {target} btrfs subvol={subvolume},{options} 0 0\n"
         ));
     }
-    fstab.push_str(&format!(
-        "UUID={esp} /boot vfat fmask=0177,dmask=0077 0 2\n/swap/swapfile none swap defaults 0 0\n"
-    ));
+    match profile()? {
+        Pc=>fstab.push_str(&format!("UUID={esp} /boot vfat fmask=0177,dmask=0077 0 2\n")),
+        Googlebook=>fstab.push_str("/var/lib/enzimos-control/flatpak-system /var/lib/flatpak none bind,x-systemd.requires-mounts-for=/var/lib/enzimos-control 0 0\n"),
+    }
+    fstab.push_str("/swap/swapfile none swap defaults 0 0\n");
     add("etc/fstab", fstab);
     add(
         "etc/enzimos/storage.json",
@@ -338,7 +358,7 @@ pub fn render(
             "{}\n",
             serde_json::to_string(&json!({"filesystem_uuid":filesystem,"root_subvol":ROOT,
         "home_subvol":"enzimos-home","authority_subvol":"enzimos-authority","control_subvol":"enzimos-control",
-        "data_subvols":DATA_SUBVOLUMES.iter().map(|(name, target)| ((*target).to_owned(), json!(name))).collect::<serde_json::Map<_, _>>(),
+        "data_subvols":data.iter().map(|(name, target)| ((*target).to_owned(), json!(name))).collect::<serde_json::Map<_, _>>(),
         "legacy_boot_entries":{"uefi":["linux.conf","linux-lts.conf"],"bios":["enzimOS linux","enzimOS linux-lts"]}}))?
         ),
     );

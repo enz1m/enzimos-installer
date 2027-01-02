@@ -87,6 +87,7 @@ pub mod package_record;
 pub mod package_service;
 pub mod package_watch;
 pub mod partition;
+mod platform;
 mod private_file;
 mod progress_watch;
 mod recheck_cache;

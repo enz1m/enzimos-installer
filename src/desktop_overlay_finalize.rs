@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Only separately validated installation writes may supersede overlay outputs.
+use crate::platform::{Profile::*, profile};
 use crate::{media_packages::Admitted, package_handoff::Received, target_storage::Target};
 use enzimos_platform::{Error, Result, files, json, mount_identity, require, stream_copy};
 use serde_json::{Value, json as value};
@@ -118,11 +119,17 @@ fn changes(
     owner: &Value,
 ) -> Result<BTreeMap<String, Value>> {
     crate::install_configuration::validate(configuration, request, owner)?;
-    crate::install_boot_receipt::validate(boot, request, owner)?;
+    match profile()? {
+        Pc => crate::install_boot_receipt::validate(boot, request, owner)?,
+        Googlebook => require(
+            boot.is_null(),
+            "board publication follows worker verification",
+        )?,
+    }
     require(
         configuration["phase"] == "complete"
             && configuration["schema"] == 4
-            && boot["phase"] == "complete",
+            && (profile()? == Googlebook || boot["phase"] == "complete"),
         "completed installation components required",
     )?;
     crate::configuration_members::verify(root, configuration)?;
@@ -139,17 +146,19 @@ fn changes(
             value!({"component":"system","kind":"symlink","target":target,"inode":configuration["members"][name]["inode"]}),
         );
     }
-    for (name, row) in boot["files"].as_object().unwrap() {
-        allowed.insert(
+    if profile()? == Pc {
+        for (name, row) in boot["files"].as_object().unwrap() {
+            allowed.insert(
             name.clone(),
             value!({"component":"boot","kind":"file","sha256":row["sha256"],"inode":row["inode"]}),
         );
-    }
-    if boot["security"]["firmware"]["enabled"] == true {
-        allowed.insert(
-            "etc/systemd/system/systemd-boot-update.service".into(),
-            value!({"component":"boot","kind":"symlink","target":"/dev/null"}),
-        );
+        }
+        if boot["security"]["firmware"]["enabled"] == true {
+            allowed.insert(
+                "etc/systemd/system/systemd-boot-update.service".into(),
+                value!({"component":"boot","kind":"symlink","target":"/dev/null"}),
+            );
+        }
     }
     if let Some(desktop) = desktop {
         crate::desktop_verify::receipt(root, desktop, request, owner)?;

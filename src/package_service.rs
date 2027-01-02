@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! A measured initial-namespace PID1 worker owns the offline package process tree.
+use crate::platform::{Profile::*, profile};
 use crate::{
     media_packages::Admitted, package_body, package_handoff::Received, package_job as job,
     package_watch::Watch,
@@ -186,8 +187,11 @@ pub async fn serve(id: &str) -> Result<()> {
                         configured["flatpaks"] =
                             crate::flatpak_install::install(&context, &verified)?;
                         eprintln!("==> installing the boot loader and finishing up");
-                        let result = crate::install_boot::install(&context, &verified, configured)
-                            .map_err(|e| Error(format!("boot installation: {e}")))?;
+                        let result = match profile()? {
+                            Googlebook => serde_json::json!({"exit_code":configured["exit_code"],"system":configured}),
+                            Pc => crate::install_boot::install(&context, &verified, configured)
+                                .map_err(|e| Error(format!("boot installation: {e}")))?,
+                        };
                         crate::test_copy::install(&context)
                             .map_err(|e| Error(format!("first-boot test publication: {e}")))?;
                         crate::desktop_overlay_finalize::settle(&context, &verified, &result)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Durable format-to-root preparation handoff. Uncertain preparation never replays.
 pub use crate::mapper::kernel_uuid;
+use crate::platform::{Profile::*, profile};
 use crate::{answer_source::Source, erase, format, mapper::Mapper};
 use enzimos_platform::{Error, Result, files, json, process, require};
 use serde_json::{Value, json as value};
@@ -21,7 +22,15 @@ pub fn admit<'a>(body: &'a Value, boot: &str, disk: &Value, encrypted: bool) -> 
     )?;
     let partitioned = value!({"schema":1,"state":"partitioned","boot":boot,"disk":disk,"plan":body["plan"],"result":body["result"]});
     format::admitted_receipt(&partitioned, boot, disk)?;
-    json::fields(&body["result"], "bios esp root plan")?;
+    let (fields, keys, formatted): (_, &[_], _) = match profile()? {
+        Pc => (
+            "bios esp root plan",
+            &["bios", "esp", "root"][..],
+            "bios esp root plan esp_filesystem root_filesystem",
+        ),
+        Googlebook => ("root plan", &["root"][..], "root plan root_filesystem"),
+    };
+    json::fields(&body["result"], fields)?;
     let mut names = BTreeSet::new();
     let alongside = crate::allocation::alongside(&body["plan"]);
     if alongside {
@@ -30,7 +39,7 @@ pub fn admit<'a>(body: &'a Value, boot: &str, disk: &Value, encrypted: bool) -> 
             "alongside cannot own a BIOS partition",
         )?;
     }
-    for key in ["bios", "esp", "root"] {
+    for &key in keys {
         if alongside && key == "bios" {
             continue;
         }
@@ -45,13 +54,10 @@ pub fn admit<'a>(body: &'a Value, boot: &str, disk: &Value, encrypted: bool) -> 
             "formatted partition paths ambiguous",
         )?;
     }
-    json::fields(
-        &body["formatted"],
-        "bios esp root plan esp_filesystem root_filesystem",
-    )?;
+    json::fields(&body["formatted"], formatted)?;
     require(
-        ["bios", "esp", "root", "plan"]
-            .iter()
+        keys.iter()
+            .chain([&"plan"])
             .all(|key| body["formatted"][*key] == body["result"][*key]),
         "formatted allocation changed",
     )?;
@@ -62,6 +68,9 @@ pub fn admit<'a>(body: &'a Value, boot: &str, disk: &Value, encrypted: bool) -> 
             if encrypted { "crypto_LUKS" } else { "btrfs" },
         ),
     ] {
+        if key == "esp_filesystem" && profile()? == Googlebook {
+            continue;
+        }
         let fs = &body["formatted"][key];
         json::fields(fs, "type uuid")?;
         require(

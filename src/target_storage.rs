@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! A retained storage lifetime for an installation body. Completion needs teardown.
+use crate::platform::{Profile::*, profile};
 use crate::{
     answer_source::Source,
     disk_guard::Disk,
@@ -124,7 +125,7 @@ pub struct Target<'a> {
     source: &'a Source,
     disk: Disk,
     root: PartitionFile,
-    esp: PartitionFile,
+    esp: Option<PartitionFile>,
     mapper: Option<Mapper>,
     baseline: Baseline,
     target_area: enzimos_policy::installer_mount_area::Area,
@@ -241,9 +242,24 @@ impl Target<'_> {
         process.recheck()?;
         Ok(request)
     }
+    pub(crate) fn prepare_board(&self) -> Result<()> {
+        self.recheck()?;
+        crate::platform::helper(
+            "prepare",
+            &self.disk,
+            self.disk.sequence()?,
+            json::string(&self.body["formatted"]["root_filesystem"]["uuid"])?,
+        )?;
+        self.recheck()
+    }
     pub(crate) fn boot_disk(&self) -> Result<std::os::fd::BorrowedFd<'_>> {
         self.recheck()?;
         Ok(self.disk.descriptor())
+    }
+    fn pc_esp(&self) -> Result<&PartitionFile> {
+        self.esp
+            .as_ref()
+            .ok_or_else(|| Error("PC boot requires the original ESP".into()))
     }
     pub(crate) fn begin_bios_write(&self) -> Result<BiosWrite> {
         self.recheck()?;
@@ -253,7 +269,7 @@ impl Target<'_> {
         )?;
         Ok(BiosWrite {
             root: self.root.begin_write("bios-device-events")?,
-            esp: self.esp.begin_write("bios-device-events")?,
+            esp: self.pc_esp()?.begin_write("bios-device-events")?,
             mapper: self
                 .mapper
                 .as_ref()
@@ -266,7 +282,7 @@ impl Target<'_> {
         self.bios_checkpoint(&write)?;
         self.disk.observed_write(write.disk)?;
         self.root.observed_write(write.root)?;
-        self.esp.observed_write(write.esp)?;
+        self.pc_esp()?.observed_write(write.esp)?;
         if let Some(token) = write.mapper {
             self.mapper
                 .as_ref()
@@ -320,7 +336,9 @@ impl Target<'_> {
         )?;
         storage_stage("answer source", self.source.recheck())?;
         storage_stage("root device", self.root.identity(&self.disk))?;
-        storage_stage("ESP device", self.esp.identity(&self.disk))?;
+        if let Some(e) = &self.esp {
+            storage_stage("ESP device", e.identity(&self.disk))?;
+        }
         if let Some(mapper) = &self.mapper {
             storage_stage(
                 "mapper device",
@@ -355,7 +373,7 @@ impl Target<'_> {
         )?;
         storage_stage(
             "BIOS ESP node",
-            self.esp.identity_with_write(Some(&write.esp)),
+            self.pc_esp()?.identity_with_write(Some(&write.esp)),
         )?;
         require(
             self.mapper.is_some() == write.mapper.is_some(),
@@ -480,7 +498,7 @@ impl Target<'_> {
         ]
         .into_iter()
         .chain(
-            crate::system_config::DATA_SUBVOLUMES
+            crate::system_config::data_subvolumes()?
                 .iter()
                 .map(|(name, target)| (*name, target.trim_start_matches('/'))),
         ) {
@@ -497,14 +515,21 @@ impl Target<'_> {
             self.mounts.push(mount);
             self.recheck()?;
         }
-        let esp = Top::esp(
-            self.esp.descriptor(),
-            Path::new("/mnt/enzimos/boot"),
-            self.body["formatted"]["esp_filesystem"]["uuid"]
-                .as_str()
-                .unwrap(),
-        )?;
-        self.mounts.push(esp);
+        match profile()? {
+            Googlebook => {
+                files::ensure_directory(Path::new("/mnt/enzimos/boot"), 0o755, 0)?;
+            }
+            Pc => {
+                let esp = Top::esp(
+                    self.pc_esp()?.descriptor(),
+                    Path::new("/mnt/enzimos/boot"),
+                    self.body["formatted"]["esp_filesystem"]["uuid"]
+                        .as_str()
+                        .unwrap(),
+                )?;
+                self.mounts.push(esp);
+            }
+        }
         self.checkpoint("storage-mounted")?;
         if self.source.boot_security.uses_shim() {
             self.publish_first_esp_file()?;
@@ -757,6 +782,16 @@ pub(crate) struct Finalized<'a, 'source> {
     mount: u64,
 }
 impl Finalized<'_, '_> {
+    pub(crate) fn publish_board(&self) -> Result<()> {
+        self.recheck()?;
+        let disk = &self.target.disk;
+        crate::platform::helper(
+            "publish",
+            disk,
+            disk.sequence()?,
+            json::string(&self.target.body["formatted"]["root_filesystem"]["uuid"])?,
+        )
+    }
     pub(crate) fn recheck(&self) -> Result<()> {
         self.target.recheck()?;
         self.target.verify_allocation()?;

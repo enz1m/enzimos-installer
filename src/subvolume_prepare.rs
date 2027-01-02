@@ -23,20 +23,21 @@ use std::{
     path::Path,
     time::Duration,
 };
-const NAMES: &[&str] = &[
-    "enzimos-root",
-    "enzimos-home",
-    "enzimos-control",
-    "enzimos-authority",
-    "enzimos-swap",
-    "enzimos-var-tmp",
-    "enzimos-var-cache",
-    "enzimos-var-log",
-    "enzimos-vm-images",
-    "enzimos-machines",
-    "enzimos-docker",
-    "enzimos-containers",
-];
+fn names() -> Result<Vec<&'static str>> {
+    let mut names = vec![
+        "enzimos-root",
+        "enzimos-home",
+        "enzimos-control",
+        "enzimos-authority",
+        "enzimos-swap",
+    ];
+    names.extend(
+        crate::system_config::data_subvolumes()?
+            .iter()
+            .map(|(name, _)| *name),
+    );
+    Ok(names)
+}
 fn initial_permissions(name: &str) -> Result<u32> {
     match name {
         // systemd's root.conf protects / with 0555. Establish it on the new
@@ -50,7 +51,7 @@ fn initial_permissions(name: &str) -> Result<u32> {
         | "enzimos-var-tmp" => Ok(0o755),
         "enzimos-vm-images" => Ok(0o711),
         "enzimos-docker" => Ok(0o710),
-        "enzimos-machines" | "enzimos-containers" => Ok(0o700),
+        "enzimos-machines" | "enzimos-containers" | "enzimos-containerd" => Ok(0o700),
         _ => Err(Error(
             "closed new installation subvolume role required".into(),
         )),
@@ -90,10 +91,11 @@ fn protect_new_directory(file: &File, name: &str) -> Result<()> {
     Ok(())
 }
 pub fn validate_subvolumes(body: &Value) -> Result<()> {
-    json::fields(body, &NAMES.join(" "))?;
+    let names = names()?;
+    json::fields(body, &names.join(" "))?;
     let mut ids = std::collections::BTreeSet::new();
     let mut uuids = std::collections::BTreeSet::new();
-    for name in NAMES {
+    for name in &names {
         let entry = &body[*name];
         json::fields(entry, "path id uuid parent_uuid")?;
         let id = entry["id"]
@@ -163,14 +165,16 @@ fn check(
     source: &Source,
     disk: &Disk,
     root: &PartitionFile,
-    esp: &PartitionFile,
+    esp: &Option<PartitionFile>,
     mapper: Option<&Mapper>,
     baseline: &Baseline,
     top: Option<&Top>,
 ) -> Result<()> {
     source.recheck()?;
     root.identity(disk)?;
-    esp.identity(disk)?;
+    if let Some(e) = esp {
+        e.identity(disk)?;
+    }
     if let Some(mapper) = mapper {
         mapper.identity(source, disk, root)?;
     }
@@ -333,7 +337,8 @@ pub(crate) fn prepare_session(
                     "prepared filesystem is not empty; creation cannot replay",
                 )?;
                 let mut identities = serde_json::Map::new();
-                for name in NAMES {
+                let names = names()?;
+                for name in &names {
                     check(
                         source,
                         disk,
@@ -370,7 +375,7 @@ pub(crate) fn prepare_session(
                     )?;
                     identities.insert((*name).into(), identity);
                 }
-                let mut expected = NAMES.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+                let mut expected = names.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
                 expected.sort();
                 require(
                     entries(top.directory()?)? == expected,
@@ -378,7 +383,7 @@ pub(crate) fn prepare_session(
                 )?;
                 let result = Value::Object(identities);
                 validate_subvolumes(&result)?;
-                for name in NAMES {
+                for name in &names {
                     let file = opened(top.directory()?, name)?;
                     let (identity, readonly) = subvolume::observe(file.as_fd(), name)?;
                     require(

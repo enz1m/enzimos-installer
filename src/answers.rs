@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Answer files are bounded data, never shell input. Secrets stay in zeroed memory.
+use crate::platform::{Profile::*, profile};
 use crate::recovery_key;
 use enzimos_platform::{Error, Result, require};
 use serde_json::{Value, json};
@@ -119,7 +120,11 @@ pub fn disk_path(s: &str) -> Result<()> {
     )
 }
 impl Answers {
-    pub fn from_values(mut values: Values) -> Result<Self> {
+    pub fn from_values(values: Values) -> Result<Self> {
+        Self::for_profile(values, profile()?)
+    }
+
+    fn for_profile(mut values: Values, target: crate::platform::Profile) -> Result<Self> {
         let disk = plain(&mut values, "ENZIMOS_DISK", None)?;
         disk_path(&disk)?;
         let sequence = plain(&mut values, "ENZIMOS_DISK_SEQUENCE", Some(""))?;
@@ -139,9 +144,12 @@ impl Answers {
             take(&mut values, "ENZIMOS_ERASE_CONFIRM", None)?.as_str() == "yes",
             "installation disk confirmation required",
         )?;
-        let partition = match take(&mut values, "ENZIMOS_PARTITION_MODE", Some("erase"))?.as_str() {
-            "erase" => Partition::Erase,
-            "alongside" => Partition::Alongside,
+        let partition = match (
+            target,
+            take(&mut values, "ENZIMOS_PARTITION_MODE", Some("erase"))?.as_str(),
+        ) {
+            (Pc, "erase") | (Googlebook, "googlebook-whole") => Partition::Erase,
+            (Pc, "alongside") => Partition::Alongside,
             _ => return Err(Error("invalid installation partition mode".into())),
         };
         let plan = plain(&mut values, "ENZIMOS_PARTITION_PLAN", Some(""))?;
@@ -289,6 +297,20 @@ impl Answers {
         let verify_media = boolean(&mut values, "ENZIMOS_VERIFY_MEDIA", "yes")?;
         let update = boolean(&mut values, "ENZIMOS_UPDATE", "no")?;
         require(values.is_empty(), "unconsumed installer answers")?;
+        if target == Googlebook {
+            require(
+                encrypted
+                    && !secure_boot
+                    && !recovery.is_empty()
+                    && disk_sequence.is_some()
+                    && desktop
+                    && flatpaks
+                    && !test_check
+                    && finish == Finish::Reboot
+                    && !matches!(username.as_str(), "greeter" | "nobody" | "enzimos-live"),
+                "Googlebook requires disk confirmation, encryption and a recovery key",
+            )?;
+        }
         Ok(Self {
             disk,
             disk_sequence,
@@ -322,5 +344,28 @@ impl Answers {
             "timezone":self.timezone,"locale":self.locale,"keymap":self.keymap,"xkb_layout":self.xkb_layout,
             "finish":if self.finish == Finish::Reboot {"reboot"}else{"poweroff"},"test_check":self.test_check,"swap_mib":self.swap_mib,
             "desktop":self.desktop,"flatpaks":self.flatpaks,"gpu":match self.gpu {Gpu::Auto=>"auto",Gpu::Nvidia=>"nvidia",Gpu::None=>"none"}})
+    }
+}
+
+#[test]
+fn googlebook_consent_is_bound_to_the_profile_disk_sequence_and_key() {
+    let key = "ABCD-EFGH-JKMN-PQRS-TUWX-3467";
+    let input = format!(
+        "ENZIMOS_PARTITION_MODE=googlebook-whole\nENZIMOS_DISK=/dev/nvme0n1\nENZIMOS_DISK_SEQUENCE=7\nENZIMOS_ERASE_CONFIRM=yes\nENZIMOS_USER=admin\nENZIMOS_PASSWORD=fixture\nENZIMOS_PASSPHRASE=example\nENZIMOS_RECOVERY_KEY={key}\n"
+    );
+    let read = |s: &str, target| Answers::for_profile(parse(s.as_bytes()).unwrap(), target);
+    assert!(read(&input, Pc).is_err());
+    let board = read(&input, Googlebook).unwrap();
+    assert_eq!(board.recovery_key.as_ref().unwrap().as_str(), key);
+    for (before, after) in [
+        ("googlebook-whole", "lapis"),
+        ("googlebook-whole", "erase"),
+        ("DISK_SEQUENCE=7", "DISK_SEQUENCE="),
+        ("CONFIRM=yes", "CONFIRM=no"),
+        (key, ""),
+        (key, "abcd-efgh-jkmn-pqrs-tuwx-3467"),
+        ("PASSWORD=fixture", "PASSWORD="),
+    ] {
+        assert!(read(&input.replace(before, after), Googlebook).is_err());
     }
 }

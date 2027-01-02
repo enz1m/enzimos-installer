@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! One installation package attempt; a PID exit alone cannot complete its receipt.
+use crate::platform::{Profile::*, profile};
 use enzimos_platform::{Error, Result, json, require};
 pub use enzimos_system_backend::native_worker_contract::{
     INSTALLER_EXECUTABLE as EXECUTABLE, INSTALLER_RUNTIME_SECONDS as RUNTIME_SECONDS,
@@ -173,11 +174,17 @@ pub fn configuration(body: &Value) -> Result<()> {
             .as_str()
             .ok_or_else(|| Error("configuration root UUID missing".into()))?,
     )?;
-    enzimos_policy::recovery_records::fat_uuid(
-        body["esp_uuid"]
-            .as_str()
-            .ok_or_else(|| Error("configuration ESP UUID missing".into()))?,
-    )?;
+    match profile()? {
+        Googlebook => require(
+            body["esp_uuid"].is_null() && body["luks_uuid"].is_string(),
+            "Googlebook configuration requires encrypted storage",
+        )?,
+        Pc => enzimos_policy::recovery_records::fat_uuid(
+            body["esp_uuid"]
+                .as_str()
+                .ok_or_else(|| Error("configuration ESP UUID missing".into()))?,
+        )?,
+    }
     if !body["luks_uuid"].is_null() {
         enzimos_policy::identity::uuid(
             body["luks_uuid"]

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! One boot-local erase attempt. A refused or uncertain attempt is never replayed.
+use crate::platform::{Profile::*, profile};
 use crate::{
     answer_source::Source,
     answers::Partition,
@@ -379,6 +380,10 @@ pub(crate) fn apply_session(
     media.recheck()?;
     let disk = session.disk();
     check_target(source, media, disk)?;
+    match profile()? {
+        Googlebook => return crate::platform::partition(source, media, disk),
+        Pc => {}
+    }
     let sector = disk.sector_size()?;
     let guids = [guid()?, guid()?, guid()?, guid()?];
     let plan = layout(disk.bytes, sector, disk.path.to_str().unwrap(), &guids)?;

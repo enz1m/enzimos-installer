@@ -41,7 +41,7 @@ impl Spec {
                     "enzimos-control" => "/mnt/enzimos/var/lib/enzimos-control".to_owned(),
                     "enzimos-authority" => "/mnt/enzimos/etc/pacman.d/gnupg".to_owned(),
                     "enzimos-swap" => "/mnt/enzimos/swap".to_owned(),
-                    name => crate::system_config::DATA_SUBVOLUMES
+                    name => crate::system_config::data_subvolumes()?
                         .iter()
                         .find(|(subvolume, _)| *subvolume == name)
                         .map(|(_, target)| format!("/mnt/enzimos{target}"))

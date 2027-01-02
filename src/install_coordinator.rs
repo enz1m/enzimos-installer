@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Native storage-to-boot preparation with one original operation lifetime.
+use crate::platform::{Profile::*, profile};
 use crate::{
     answer_source::Source, answers::Partition, install_session::Session, media_packages::Admitted,
 };
@@ -44,6 +45,10 @@ fn run_with_lock(
     fresh: bool,
 ) -> Result<Value> {
     source.recheck()?;
+    require(
+        profile()? == Pc || (graphical && fresh && !finish),
+        "Googlebook requires a fresh graphical installation",
+    )?;
     require(
         graphical || !source.answers.update,
         "updating during installation needs the graphical installer",
@@ -186,6 +191,9 @@ fn run_with_lock(
             storage_area.recheck()?;
             target_area.recheck_covered()?;
             media.recheck()?;
+            if profile()? == Googlebook {
+                target.prepare_board()?;
+            }
             Ok(package)
         },
         |package, storage| {
@@ -195,6 +203,9 @@ fn run_with_lock(
             storage_area.recheck()?;
             target_area.recheck()?;
             media.recheck()?;
+            if profile()? == Googlebook {
+                storage.publish_board()?;
+            }
             store.checkpoint("bootable", package)?;
             store.checkpoint("storage-closed", package)?;
             if finish {

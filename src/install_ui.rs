@@ -42,6 +42,12 @@ pub fn validate_completion(result: &Value) -> Result<()> {
 }
 // The frontend and headless callers use this line to detect success.
 pub(crate) fn pass_line(source: &Source) -> Result<String> {
+    if crate::platform::profile()? == crate::platform::Profile::Googlebook {
+        return Ok(format!(
+            "ENZIMOS_INSTALL_PASS disk={} encrypted=yes firmware=depthcharge",
+            source.answers.disk
+        ));
+    }
     let firmware = source.boot_security.receipt()?;
     Ok(format!(
         "ENZIMOS_INSTALL_PASS disk={} encrypted={} firmware={}",

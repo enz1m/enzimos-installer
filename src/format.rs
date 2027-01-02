@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Format only the exact partitions from this boot's successful native erase.
+use crate::platform::{Profile::*, profile};
 use crate::{answer_source::Source, disk_guard::Disk, erase, recovery_key};
 use enzimos_platform::{Error, Result, files, json, memfile, mount_identity, process, require};
 use enzimos_policy::{block, topology};
@@ -286,6 +287,28 @@ pub fn admitted_receipt<'a>(body: &'a Value, boot: &str, disk: &Value) -> Result
     )?;
     Ok(plan)
 }
+fn open_esp(disk: &Disk, result: &Value, sector: u64) -> Result<Option<PartitionFile>> {
+    match profile()? {
+        Pc => Ok(Some(PartitionFile::open(
+            disk,
+            result["esp"].as_str().unwrap(),
+            crate::allocation::number(&result["plan"], 1)?,
+            result["plan"]["partitions"][1]["size"].as_u64().unwrap() * sector,
+        )?)),
+        Googlebook => Ok(None),
+    }
+}
+fn open_root(disk: &Disk, result: &Value, sector: u64) -> Result<PartitionFile> {
+    let plan = &result["plan"];
+    let (n, size) = match profile()? {
+        Pc => (
+            crate::allocation::number(plan, 2)?,
+            plan["partitions"][2]["size"].as_u64().unwrap(),
+        ),
+        Googlebook => (1, plan["table"]["partitions"][0]["size"].as_u64().unwrap()),
+    };
+    PartitionFile::open(disk, result["root"].as_str().unwrap(), n, size * sector)
+}
 // Keep the root and ESP descriptors alive together until this phase closes.
 // Reopen and probe both against the original receipt at every handoff.
 pub(crate) fn open_formatted(
@@ -293,32 +316,22 @@ pub(crate) fn open_formatted(
     disk: &Disk,
     formatted: &Value,
     changed: &str,
-) -> Result<(PartitionFile, PartitionFile)> {
+) -> Result<(PartitionFile, Option<PartitionFile>)> {
     let sector = formatted["plan"]["sector"].as_u64().unwrap();
-    let root = PartitionFile::open(
-        disk,
-        formatted["root"].as_str().unwrap(),
-        crate::allocation::number(&formatted["plan"], 2)?,
-        formatted["plan"]["partitions"][2]["size"].as_u64().unwrap() * sector,
-    )?;
-    let esp = PartitionFile::open(
-        disk,
-        formatted["esp"].as_str().unwrap(),
-        crate::allocation::number(&formatted["plan"], 1)?,
-        formatted["plan"]["partitions"][1]["size"].as_u64().unwrap() * sector,
-    )?;
-    for (partition, key, kind) in [
-        (
-            &root,
-            "root_filesystem",
-            if source.answers.encrypted {
-                "crypto_LUKS"
-            } else {
-                "btrfs"
-            },
-        ),
-        (&esp, "esp_filesystem", "vfat"),
-    ] {
+    let root = open_root(disk, formatted, sector)?;
+    let esp = open_esp(disk, formatted, sector)?;
+    for (partition, key, kind) in [(
+        &root,
+        "root_filesystem",
+        if source.answers.encrypted {
+            "crypto_LUKS"
+        } else {
+            "btrfs"
+        },
+    )]
+    .into_iter()
+    .chain(esp.iter().map(|e| (e, "esp_filesystem", "vfat")))
+    {
         let bytes = partition.run(
             source,
             disk,
@@ -391,20 +404,12 @@ pub(crate) fn apply_session(
         "allocation paths or geometry changed",
     )?;
     let sector = plan["sector"].as_u64().unwrap();
-    let esp = PartitionFile::open(
-        disk,
-        result["esp"].as_str().unwrap(),
-        crate::allocation::number(&plan, 1)?,
-        plan["partitions"][1]["size"].as_u64().unwrap() * sector,
-    )?;
-    let root = PartitionFile::open(
-        disk,
-        result["root"].as_str().unwrap(),
-        crate::allocation::number(&plan, 2)?,
-        plan["partitions"][2]["size"].as_u64().unwrap() * sector,
-    )?;
+    let esp = open_esp(disk, &result, sector)?;
+    let root = open_root(disk, &result, sector)?;
     session.recheck(source)?;
-    esp.recheck(disk)?;
+    if let Some(e) = &esp {
+        e.recheck(disk)?;
+    }
     root.recheck(disk)?;
     require(
         files::read(&path, crate::allocation::MAX_RECEIPT, Some(0), true)? == bytes,
@@ -414,7 +419,9 @@ pub(crate) fn apply_session(
     receipt["encrypted"] = value!(source.answers.encrypted);
     allocation_journal.replace(&receipt)?;
     let attempt = (|| {
-        format_esp(source, disk, &esp)?;
+        if let Some(e) = &esp {
+            format_esp(source, disk, e)?;
+        }
         root.run(
             source,
             disk,
@@ -463,7 +470,11 @@ pub(crate) fn apply_session(
             "btrfs"
         };
         let mut formatted = result.clone();
-        for (label, partition, kind) in [("esp", &esp, "vfat"), ("root", &root, root_type)] {
+        for (label, partition, kind) in esp
+            .iter()
+            .map(|e| ("esp", e, "vfat"))
+            .chain([("root", &root, root_type)])
+        {
             let output = partition.run(
                 source,
                 disk,

@@ -332,38 +332,36 @@ pub fn install(context: &Received, media: &Admitted) -> Result<Value> {
         let staging =
             files::create_directory_relative(&context.target, Path::new(EXTRACTION), 0o700, 0)?;
         let extraction = std::time::Instant::now();
+        let mut arguments = vec![
+            "-processors",
+            "4",
+            "-no-progress",
+            "-quiet",
+            "-strict-errors",
+            "-force",
+            "-dest",
+            "@fd-dir:0",
+            "-excludes",
+            "@fd:1",
+            "boot",
+            "dev",
+            "etc/pacman.d/gnupg",
+            "home",
+            "proc",
+            "run",
+            "swap",
+            "sys",
+            "var/lib/enzimos-control",
+        ];
+        let data = crate::system_config::data_subvolumes()?;
+        arguments.extend(
+            data.iter()
+                .map(|(_, target)| target.trim_start_matches('/')),
+        );
         let output = process::run_pinned(
             "/usr/bin/unsquashfs",
             media.images.get("/usr/bin/unsquashfs")?,
-            &[
-                "-processors",
-                "4",
-                "-no-progress",
-                "-quiet",
-                "-strict-errors",
-                "-force",
-                "-dest",
-                "@fd-dir:0",
-                "-excludes",
-                "@fd:1",
-                "boot",
-                "dev",
-                "etc/pacman.d/gnupg",
-                "home",
-                "proc",
-                "run",
-                "swap",
-                "sys",
-                "var/lib/enzimos-control",
-                // Each data subvolume gets its part of the image below.
-                "var/tmp",
-                "var/cache",
-                "var/log",
-                "var/lib/libvirt/images",
-                "var/lib/machines",
-                "var/lib/docker",
-                "var/lib/containers",
-            ],
+            &arguments,
             &[],
             Duration::from_secs(package_job::RUNTIME_SECONDS - 60),
             8 * 1024 * 1024,
@@ -390,7 +388,7 @@ pub fn install(context: &Received, media: &Admitted) -> Result<Value> {
             mount_identity::id(context.target.as_fd(), true)?,
         )?;
         std::fs::remove_dir(root.join(EXTRACTION))?;
-        for (_, target) in crate::system_config::DATA_SUBVOLUMES {
+        for (_, target) in data {
             context.recheck()?;
             media.recheck()?;
             extract_into_data_mount(&context.target, image, media, target)?;

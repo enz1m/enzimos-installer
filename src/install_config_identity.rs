@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Independently bind fstab/crypttab UUIDs to the mounted kernel device graph.
+use crate::platform::{Profile::*, profile};
 use crate::{media_packages::Admitted, package_handoff::Received};
 use enzimos_platform::{Error, Result, files, process, require};
 use enzimos_policy::{block, filesystem, storage_runtime, topology};
@@ -50,6 +51,10 @@ pub(crate) fn verify(context: &Received, media: &Admitted) -> Result<()> {
         .iter()
         .filter(|r| r.target == "/mnt/enzimos/boot")
         .collect::<Vec<_>>();
+    match profile()? {
+        Googlebook => return require(esp.is_empty(), "Unexpected Googlebook boot mount"),
+        Pc => {}
+    }
     require(
         esp.len() == 1 && esp[0].filesystem == "vfat",
         "configuration ESP kernel mount is missing or ambiguous",

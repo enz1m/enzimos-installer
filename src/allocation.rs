@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Typed allocation geometry; serialized plans confer no disk execution authority.
 use crate::answers::Partition;
+use crate::platform::{Profile::*, profile};
 use enzimos_platform::{Error, Result, json, require};
 use serde_json::{Value, json as value};
 use std::collections::BTreeSet;
@@ -36,7 +37,13 @@ pub fn alongside(plan: &Value) -> bool {
 pub fn mode(plan: &Value, mode: Partition) -> Result<()> {
     require(
         match mode {
-            Partition::Erase => plan["schema"] == 1,
+            Partition::Erase => {
+                plan["schema"]
+                    == match profile()? {
+                        Pc => 1,
+                        Googlebook => 3,
+                    }
+            }
             Partition::Alongside => alongside(plan),
         },
         "allocation mode differs from original answers",
@@ -173,6 +180,10 @@ pub fn alongside_plan(
     Ok(plan)
 }
 pub fn validate(plan: &Value, disk: &Value) -> Result<()> {
+    match profile()? {
+        Googlebook => return crate::platform::validate(plan, disk),
+        Pc => {}
+    }
     if alongside(plan) {
         json::fields(
             plan,
@@ -210,6 +221,10 @@ pub fn validate(plan: &Value, disk: &Value) -> Result<()> {
     }
 }
 pub fn verify(plan: &Value, table: &Value) -> Result<Value> {
+    match profile()? {
+        Googlebook => return crate::platform::verify(plan, table),
+        Pc => {}
+    }
     if !alongside(plan) {
         return crate::erase::verify(plan, table);
     }

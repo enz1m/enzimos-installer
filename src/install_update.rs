@@ -3,6 +3,7 @@
 //!
 //! This starts after the installed system is complete and closed. The work happens in
 //! its own process on a copy of the new root, so it can only succeed or change nothing.
+use crate::platform::{Profile::*, profile};
 use crate::{answer_source::Source, disk_guard, erase, install_session};
 use enzimos_platform::{Error, Result, files, json, process, require};
 use enzimos_policy::{
@@ -37,7 +38,7 @@ fn command(program: &str, args: &[&str], input: &[u8]) -> Result<()> {
 /// The new partitions, readable without the installer's answers.
 pub(crate) struct Disk {
     root: String,
-    esp: String,
+    boot: String,
     encrypted: bool,
 }
 
@@ -56,7 +57,17 @@ pub(crate) fn unlock(source: &Source) -> Result<Disk> {
             .map(str::to_owned)
             .ok_or_else(|| Error("installed partition missing in its record".into()))
     };
-    let (mut root, esp) = (partition("root")?, partition("esp")?);
+    let mut root = partition("root")?;
+    let boot = match profile()? {
+        Pc => partition("esp")?,
+        Googlebook => {
+            require(
+                source.answers.encrypted && receipt["formatted"].get("esp").is_none(),
+                "unexpected board partitions",
+            )?;
+            source.answers.disk.clone()
+        }
+    };
     if let Some(passphrase) = &source.answers.passphrase {
         command(
             "/usr/bin/cryptsetup",
@@ -77,7 +88,7 @@ pub(crate) fn unlock(source: &Source) -> Result<Disk> {
     }
     Ok(Disk {
         root,
-        esp,
+        boot,
         encrypted: source.answers.encrypted,
     })
 }
@@ -117,7 +128,7 @@ fn close(disk: &Disk) -> Result<()> {
 
 fn supervise(disk: &Disk) -> Result<()> {
     let mut child = std::process::Command::new(std::env::current_exe()?)
-        .args(["update-installed-system", &disk.root, &disk.esp])
+        .args(["update-installed-system", &disk.root, &disk.boot])
         .stdin(std::process::Stdio::null())
         .spawn()?;
     let started = Instant::now();
@@ -166,11 +177,11 @@ fn skipped(skip: &Path) -> bool {
 }
 
 /// Upgrade a copy of the installed root and choose it.
-fn packages(
-    target: &Target<'_>,
+fn packages<T>(
+    run: impl FnOnce(update::Watch<'_>) -> Result<T>,
     skip: &Path,
     reason: &std::cell::Cell<&'static str>,
-) -> Result<bool> {
+) -> Result<T> {
     let started = Instant::now();
     let mut last = String::new();
     let mut watch = |progress: Progress| {
@@ -191,8 +202,16 @@ fn packages(
         require(!skipped(skip), "skipped")?;
         require(started.elapsed() < LIMIT, "the update took too long")
     };
+    run(&mut watch)
+}
+
+fn pc_packages(
+    target: &Target<'_>,
+    reason: &std::cell::Cell<&'static str>,
+    watch: update::Watch<'_>,
+) -> Result<bool> {
     update::prepare(target, MEDIA_ROOT)?;
-    match update::upgrade(target, MEDIA_ROOT, &mut watch)? {
+    match update::upgrade(target, MEDIA_ROOT, watch)? {
         Upgrade::Ready(boot) => {
             say("ENZIMOS_UPDATE_STAGE switching");
             update::switch(target, boot)?;
@@ -209,12 +228,12 @@ fn packages(
     }
 }
 
-/// The child process: `root` and `esp` are the unlocked partitions of the new system.
+/// The child opens the new root and the PC ESP or reviewed Googlebook disk.
 ///
 /// # Errors
 ///
 /// Fails outside the installer or when the update does not finish; the caller keeps the media version.
-pub fn installed(root: &str, esp: &str) -> Result<()> {
+pub fn installed(root: &str, device: &str) -> Result<()> {
     crate::setup::live()?;
     let lock = files::Lock::acquire(Path::new(install_session::LOCK), 0)?;
     let area = files::ensure_directory(Path::new(AREA), 0o755, 0)?;
@@ -222,15 +241,23 @@ pub fn installed(root: &str, esp: &str) -> Result<()> {
         files::ensure_directory_relative(&area, Path::new(name), 0o755, 0)?;
     }
     let (top, boot) = (Path::new(AREA).join("top"), Path::new(AREA).join("esp"));
-    for (kind, options, device, path) in [
-        ("btrfs", "subvolid=5,compress=zstd:1,noatime", root, &top),
-        ("vfat", "fmask=0177,dmask=0077", esp, &boot),
-    ] {
+    let mount = |kind: &str, options: &str, node: &str, path: &Path| {
         command(
             "/usr/bin/mount",
-            &["-t", kind, "-o", options, device, &path.to_string_lossy()],
+            &["-t", kind, "-o", options, node, &path.to_string_lossy()],
             &[],
-        )?;
+        )
+    };
+    mount("btrfs", "subvolid=5,compress=zstd:1,noatime", root, &top)?;
+    match profile()? {
+        Pc => mount("vfat", "fmask=0177,dmask=0077", device, &boot)?,
+        Googlebook => {
+            require(
+                root == format!("/dev/mapper/{MAPPER}"),
+                "expected encrypted Googlebook",
+            )?;
+            return googlebook(&top, device, &skip_file(), &lock);
+        }
     }
     let skip = skip_file();
     let volume = Volume::observe_at(&boot)?;
@@ -245,7 +272,7 @@ pub fn installed(root: &str, esp: &str) -> Result<()> {
     };
     let reason = std::cell::Cell::new("other");
     let system = if clock_plausible(&top.join(MEDIA_ROOT))? {
-        packages(&target, &skip, &reason)
+        packages(|watch| pc_packages(&target, &reason, watch), &skip, &reason)
     } else {
         reason.set("clock");
         Err(Error("the clock of this computer is wrong".into()))
@@ -278,5 +305,107 @@ pub fn installed(root: &str, esp: &str) -> Result<()> {
     } else {
         "ENZIMOS_UPDATE_RESULT apps-later"
     });
+    Ok(())
+}
+
+// The original installation already boots. Only the board publisher may
+// arm the other slot, after the detached installation passes every check.
+fn googlebook(top: &Path, disk: &str, skip: &Path, lock: &files::Lock) -> Result<()> {
+    use enzimos_policy::subvolume;
+    use std::os::fd::AsFd;
+    let reason = std::cell::Cell::new("other");
+    let id = files::random_hex(16)?;
+    let name = format!("enzimos-lapis-{id}");
+    let root = top.join(&name);
+    let media = files::directory(&top.join(MEDIA_ROOT), Some(0))?;
+    let parent = files::directory(top, Some(0))?;
+    if !clock_plausible(&top.join(MEDIA_ROOT))? {
+        say("ENZIMOS_UPDATE_RESULT later clock");
+        return Ok(());
+    }
+    subvolume::snapshot(parent.as_fd(), media.as_fd(), &name, false)?;
+    let snapshot = subvolume::observe(files::directory(&root, Some(0))?.as_fd(), &name)?.0;
+    let mut publishing = false;
+    let mut switched = false;
+    let result = (|| -> Result<()> {
+        let upgrade = packages(
+            |watch| update::upgrade_googlebook(top, MEDIA_ROOT, &name, watch),
+            skip,
+            &reason,
+        )?;
+        let ready = match upgrade {
+            Upgrade::Off => {
+                reason.set("off");
+                return Err(Error("updates are turned off".into()));
+            }
+            Upgrade::Ready(()) => true,
+            Upgrade::Current => false,
+        };
+        reason.set("other");
+        require(!skipped(skip), "skipped")?;
+        say("ENZIMOS_UPDATE_STAGE apps");
+        let apps = top.join("enzimos-control/flatpak-system");
+        let copy = top.join(format!("enzimos-control/.apps-{id}"));
+        let path = |p: &Path| p.to_string_lossy().into_owned();
+        command(
+            "/usr/bin/cp",
+            &["-a", "--reflink=always", "-T", &path(&apps), &path(&copy)],
+            &[],
+        )?;
+        update::update_apps_at(&root, Some(&path(&copy)), &mut || {
+            require(!skipped(skip), "skipped")
+        })?;
+        require(!skipped(skip), "skipped")?;
+        say("ENZIMOS_UPDATE_STAGE switching");
+        if ready {
+            publishing = true;
+            command(
+                "/usr/bin/python3",
+                &[
+                    "-Es",
+                    "/usr/lib/enzimos-lapis/install.py",
+                    "upgrade",
+                    disk,
+                    &name,
+                ],
+                &[],
+            )?;
+        }
+        switched = ready;
+        command(
+            "/usr/bin/mv",
+            &["--exchange", "--no-copy", "-T", &path(&copy), &path(&apps)],
+            &[],
+        )?;
+        Ok(())
+    })();
+    if !publishing {
+        if let Err(error) = update::discard_unpublished_googlebook(top, &snapshot, lock) {
+            eprintln!("Installer snapshot cleanup: {error}");
+        }
+    }
+    let copy = format!(".apps-{id}");
+    let control = files::directory(&top.join("enzimos-control"), Some(0))?;
+    if files::optional_directory_relative(&control, Path::new(&copy), Some(0))?.is_some() {
+        if let Err(error) = files::remove_tree(&control, copy.as_ref(), 1_000_000) {
+            eprintln!("Installer app staging cleanup: {error}");
+        }
+    }
+    if let Err(error) = result {
+        if switched {
+            eprintln!("App update after installation: {error}");
+            say("ENZIMOS_UPDATE_RESULT apps-later");
+            return Ok(());
+        }
+        if skipped(skip) {
+            reason.set("skipped")
+        } else if error.to_string().contains("space") {
+            reason.set("space")
+        }
+        eprintln!("Update after installation: {error}");
+        say(&format!("ENZIMOS_UPDATE_RESULT later {}", reason.get()));
+    } else {
+        say("ENZIMOS_UPDATE_RESULT current")
+    }
     Ok(())
 }

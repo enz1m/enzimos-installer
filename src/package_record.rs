@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Durable one-shot package journal on the target's independent control subvolume.
+use crate::platform::{Profile::*, profile};
 use crate::{package_job as job, target_storage::Target};
 use enzimos_platform::{Result, files, json, mount_identity, require};
 use enzimos_system_backend::{
@@ -275,13 +276,16 @@ impl Store {
                 crate::flatpak_verify::completed(target, media, &self.journal, self.directory())?;
             let desktop =
                 crate::desktop_verify::completed(target, &self.journal, self.directory())?;
-            let boot = crate::install_boot::completed(
-                target,
-                media,
-                &self.journal,
-                self.directory(),
-                configuration.as_ref().unwrap(),
-            )?;
+            let boot = match profile()? {
+                Googlebook => Value::Null,
+                Pc => crate::install_boot::completed(
+                    target,
+                    media,
+                    &self.journal,
+                    self.directory(),
+                    configuration.as_ref().unwrap(),
+                )?,
+            };
             crate::desktop_overlay_finalize::completed(
                 target,
                 media,
@@ -293,7 +297,7 @@ impl Store {
                 flatpaks.as_ref(),
             )?;
         }
-        if self.journal["request"]["operation"] == job::BOOT {
+        if self.journal["request"]["operation"] == job::BOOT && profile()? == Pc {
             crate::install_bios_caller::install(
                 target,
                 media,
