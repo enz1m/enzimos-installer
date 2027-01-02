@@ -633,44 +633,12 @@ where
             )? == receipt["result"],
         "ready subvolume allocation GPT changed",
     )?;
-    let sector = formatted["plan"]["sector"].as_u64().unwrap();
-    let root = PartitionFile::open(
+    let (root, esp) = format::open_formatted(
+        source,
         &disk,
-        formatted["root"].as_str().unwrap(),
-        crate::allocation::number(&formatted["plan"], 2)?,
-        formatted["plan"]["partitions"][2]["size"].as_u64().unwrap() * sector,
+        &formatted,
+        "ready subvolume filesystem changed",
     )?;
-    let esp = PartitionFile::open(
-        &disk,
-        formatted["esp"].as_str().unwrap(),
-        crate::allocation::number(&formatted["plan"], 1)?,
-        formatted["plan"]["partitions"][1]["size"].as_u64().unwrap() * sector,
-    )?;
-    for (partition, key, kind) in [
-        (
-            &root,
-            "root_filesystem",
-            if source.answers.encrypted {
-                "crypto_LUKS"
-            } else {
-                "btrfs"
-            },
-        ),
-        (&esp, "esp_filesystem", "vfat"),
-    ] {
-        let bytes = partition.run(
-            source,
-            &disk,
-            "/usr/bin/blkid",
-            &["--probe", "--output", "export", "@fd:0"],
-            &[],
-            Duration::from_secs(30),
-        )?;
-        require(
-            format::filesystem(&bytes, kind)? == formatted[key],
-            "ready subvolume filesystem changed",
-        )?;
-    }
     let baseline = Baseline::capture(disk.number)?;
     // The private area is an original, durably created bind, not a preexisting
     // target filesystem. Retain it across the exact owned covering mounts.

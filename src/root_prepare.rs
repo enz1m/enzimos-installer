@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Durable format-to-root preparation handoff. Uncertain preparation never replays.
 pub use crate::mapper::kernel_uuid;
-use crate::{
-    answer_source::Source,
-    erase,
-    format::{self, PartitionFile},
-    mapper::Mapper,
-};
+use crate::{answer_source::Source, erase, format, mapper::Mapper};
 use enzimos_platform::{Error, Result, files, json, process, require};
 use serde_json::{Value, json as value};
 use std::{collections::BTreeSet, path::Path, time::Duration};
@@ -129,45 +124,12 @@ pub(crate) fn prepare_session(
             )? == receipt["result"],
         "formatted allocation GPT changed",
     )?;
-    let root = PartitionFile::open(
+    let (root, _esp) = format::open_formatted(
+        source,
         disk,
-        formatted["root"].as_str().unwrap(),
-        crate::allocation::number(&formatted["plan"], 2)?,
-        formatted["plan"]["partitions"][2]["size"].as_u64().unwrap()
-            * formatted["plan"]["sector"].as_u64().unwrap(),
+        &formatted,
+        "formatted filesystem identity changed before preparation",
     )?;
-    let esp = PartitionFile::open(
-        disk,
-        formatted["esp"].as_str().unwrap(),
-        crate::allocation::number(&formatted["plan"], 1)?,
-        formatted["plan"]["partitions"][1]["size"].as_u64().unwrap()
-            * formatted["plan"]["sector"].as_u64().unwrap(),
-    )?;
-    for (partition, key, kind) in [
-        (
-            &root,
-            "root_filesystem",
-            if source.answers.encrypted {
-                "crypto_LUKS"
-            } else {
-                "btrfs"
-            },
-        ),
-        (&esp, "esp_filesystem", "vfat"),
-    ] {
-        let readback = partition.run(
-            source,
-            disk,
-            "/usr/bin/blkid",
-            &["--probe", "--output", "export", "@fd:0"],
-            &[],
-            Duration::from_secs(30),
-        )?;
-        require(
-            format::filesystem(&readback, kind)? == formatted[key],
-            "formatted filesystem identity changed before preparation",
-        )?;
-    }
     let name = format!("enzimos-install-{}", files::random_hex(16)?);
     session.recheck(source)?;
     disk.idle()?;

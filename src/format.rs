@@ -286,6 +286,72 @@ pub fn admitted_receipt<'a>(body: &'a Value, boot: &str, disk: &Value) -> Result
     )?;
     Ok(plan)
 }
+// Keep the root and ESP descriptors alive together until this phase closes.
+// Reopen and probe both against the original receipt at every handoff.
+pub(crate) fn open_formatted(
+    source: &Source,
+    disk: &Disk,
+    formatted: &Value,
+    changed: &str,
+) -> Result<(PartitionFile, PartitionFile)> {
+    let sector = formatted["plan"]["sector"].as_u64().unwrap();
+    let root = PartitionFile::open(
+        disk,
+        formatted["root"].as_str().unwrap(),
+        crate::allocation::number(&formatted["plan"], 2)?,
+        formatted["plan"]["partitions"][2]["size"].as_u64().unwrap() * sector,
+    )?;
+    let esp = PartitionFile::open(
+        disk,
+        formatted["esp"].as_str().unwrap(),
+        crate::allocation::number(&formatted["plan"], 1)?,
+        formatted["plan"]["partitions"][1]["size"].as_u64().unwrap() * sector,
+    )?;
+    for (partition, key, kind) in [
+        (
+            &root,
+            "root_filesystem",
+            if source.answers.encrypted {
+                "crypto_LUKS"
+            } else {
+                "btrfs"
+            },
+        ),
+        (&esp, "esp_filesystem", "vfat"),
+    ] {
+        let bytes = partition.run(
+            source,
+            disk,
+            "/usr/bin/blkid",
+            &["--probe", "--output", "export", "@fd:0"],
+            &[],
+            Duration::from_secs(30),
+        )?;
+        require(filesystem(&bytes, kind)? == formatted[key], changed)?;
+    }
+    Ok((root, esp))
+}
+
+fn format_esp(source: &Source, disk: &Disk, esp: &PartitionFile) -> Result<()> {
+    esp.run(
+        source,
+        disk,
+        "/usr/bin/wipefs",
+        &["--all", "--force", "@fd:0"],
+        &[],
+        Duration::from_secs(60),
+    )?;
+    esp.run(
+        source,
+        disk,
+        "/usr/bin/mkfs.fat",
+        &["-F", "32", "-n", "ENZIMOS_ESP", "@fd:0"],
+        &[],
+        Duration::from_secs(120),
+    )?;
+    Ok(())
+}
+
 pub fn apply(source: &Source) -> Result<Value> {
     let session = crate::install_session::Session::open(source)?;
     apply_session(source, &session)
@@ -348,22 +414,7 @@ pub(crate) fn apply_session(
     receipt["encrypted"] = value!(source.answers.encrypted);
     allocation_journal.replace(&receipt)?;
     let attempt = (|| {
-        esp.run(
-            source,
-            disk,
-            "/usr/bin/wipefs",
-            &["--all", "--force", "@fd:0"],
-            &[],
-            Duration::from_secs(60),
-        )?;
-        esp.run(
-            source,
-            disk,
-            "/usr/bin/mkfs.fat",
-            &["-F", "32", "-n", "ENZIMOS_ESP", "@fd:0"],
-            &[],
-            Duration::from_secs(120),
-        )?;
+        format_esp(source, disk, &esp)?;
         root.run(
             source,
             disk,
